@@ -14,7 +14,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app import __version__
-from app.api import business_cards, clients, documents, pricebook, system
+from app.api import auth, business_cards, clients, documents, pricebook, system
 from app.config import get_settings
 from app.db import run_migrations
 from app.services.jobs import get_runner
@@ -61,6 +61,8 @@ async def security_headers(request: Request, call_next):
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault("Referrer-Policy", "no-referrer")
+    if request.url.path.startswith("/api/auth/") or request.url.path.startswith("/api/users"):
+        response.headers.setdefault("Cache-Control", "no-store")
     return response
 
 
@@ -71,6 +73,8 @@ async def unhandled(request: Request, exc: Exception):  # noqa: ARG001
 
 
 app.include_router(system.router)
+app.include_router(auth.router)
+app.include_router(auth.users_router)
 app.include_router(documents.router)
 app.include_router(pricebook.router)
 app.include_router(clients.router)

@@ -1,0 +1,1898 @@
+{
+  "info": {
+    "_postman_id": "96091134-b6ab-58e1-88e5-592b34c66eba",
+    "name": "ScanWise AI API",
+    "description": "Every endpoint of the ScanWise AI backend (FastAPI), 56 requests.\n\n**Quick start**\n1. Start the backend: `python -m uvicorn app.main:app --reload --port 8000` (from `backend/`).\n2. Check **Collection → Variables**: `baseUrl` defaults to `http://localhost:8000`.\n3. Run **Auth → Register** (first time; the first account becomes admin) or **Auth → Login**. Both store the bearer token in `{{token}}`.\n4. Run **Documents → Upload documents**, attach a file, then use the rest. Ids are saved into variables automatically.\n\nAuth is `Authorization: Bearer {{token}}` on every request except the ones marked public. Live interactive docs: `{{baseUrl}}/docs`.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// The API requires this header on cookie-authenticated writes and on sign-in/sign-up (CSRF guard).",
+          "// Sending it everywhere is harmless and avoids a confusing 403 \"Cross-site request blocked\".",
+          "pm.request.headers.upsert({ key: 'X-Requested-With', value: 'XMLHttpRequest' });"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8000",
+      "type": "string",
+      "description": "Backend root, no trailing slash"
+    },
+    {
+      "key": "token",
+      "value": "",
+      "type": "string",
+      "description": "Filled in by Login / Register"
+    },
+    {
+      "key": "name",
+      "value": "Admin User",
+      "type": "string"
+    },
+    {
+      "key": "email",
+      "value": "admin@example.com",
+      "type": "string"
+    },
+    {
+      "key": "password",
+      "value": "change-me-please-123",
+      "type": "string"
+    },
+    {
+      "key": "doc_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "line_item_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "tax_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "item_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "client_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "user_id",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "name": "Auth config (public)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/config",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "config"
+              ]
+            },
+            "description": "Tells the sign-in screen whether this is a fresh install (`first_user`), whether sign-up is open, and the minimum password length.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Register",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "register"
+              ]
+            },
+            "description": "Creates an account. **The first account on a fresh install becomes the administrator**; later accounts are `member` and only work while `ALLOW_REGISTRATION` is true.\n\nReturns `{user, token}` and also sets the session cookie. The `token` is saved into `{{token}}` automatically.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"{{name}}\",\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 201', function () { pm.response.to.have.status(201); });",
+                  "const j = pm.response.json();",
+                  "const v = j.token;",
+                  "if (v) { pm.collectionVariables.set('token', v); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Returns `{user, token}`. The test script stores the token in the collection variable `{{token}}`, which every other request sends as `Authorization: Bearer`.\n\nFailed attempts are throttled per email + IP (429 with `Retry-After`).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () { pm.response.to.have.status(200); });",
+                  "const j = pm.response.json();",
+                  "const v = j.token;",
+                  "if (v) { pm.collectionVariables.set('token', v); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Me",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "me"
+              ]
+            },
+            "description": "The signed-in user."
+          },
+          "response": []
+        },
+        {
+          "name": "Update profile",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "me"
+              ]
+            },
+            "description": "Change your name and/or email. Both fields are optional. 409 if the email is already taken.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"New Name\",\n  \"email\": \"new.email@example.com\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Change password",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/change-password",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "change-password"
+              ]
+            },
+            "description": "Signs out all your *other* sessions (bumps the token version). Your cookie is refreshed, but **a bearer token from before the change stops working**, so log in again to get a new `{{token}}`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"current_password\": \"{{password}}\",\n  \"new_password\": \"a-new-strong-passphrase\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Logout (this browser)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/logout",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "logout"
+              ]
+            },
+            "description": "Clears the session cookie. Does not invalidate a bearer token.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Logout everywhere",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/logout-everywhere",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "logout-everywhere"
+              ]
+            },
+            "description": "Invalidates every session and token for your account, including the one in `{{token}}`."
+          },
+          "response": []
+        }
+      ],
+      "description": "Sign-up, sign-in and profile. Run **Register** (first time) or **Login** first; both save `{{token}}` for the rest of the collection."
+    },
+    {
+      "name": "Users (admin only)",
+      "item": [
+        {
+          "name": "List users",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/users",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "users"
+              ]
+            },
+            "description": "Admin only. Includes each user's `document_count`."
+          },
+          "response": []
+        },
+        {
+          "name": "Create user",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/users",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "users"
+              ]
+            },
+            "description": "Admin only. `role` is `admin` or `member`. Saves the new id into `{{user_id}}`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Jane Member\",\n  \"email\": \"jane@example.com\",\n  \"password\": \"a-strong-passphrase\",\n  \"role\": \"member\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 201', function () { pm.response.to.have.status(201); });",
+                  "const j = pm.response.json();",
+                  "const v = j.id;",
+                  "if (v) { pm.collectionVariables.set('user_id', v); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Update user",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/users/{{user_id}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "users",
+                "{{user_id}}"
+              ]
+            },
+            "description": "Admin only. All fields optional. 409 if it would remove the last active administrator, or your own admin access.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Jane Member\",\n  \"role\": \"member\",\n  \"is_active\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Reset user password",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/users/{{user_id}}/reset-password",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "users",
+                "{{user_id}}",
+                "reset-password"
+              ]
+            },
+            "description": "Admin only. Returns 204. Signs that user out everywhere.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"new_password\": \"another-strong-passphrase\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Documents",
+      "item": [
+        {
+          "name": "Upload documents",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/documents",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "documents"
+              ]
+            },
+            "description": "Returns `201 {documents: [...], duplicates: {...}}` and starts processing in the background. Poll **Get status** until it is `ready` or `review`.\n\nThe first document id is saved into `{{doc_id}}`.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "files",
+                  "type": "file",
+                  "src": [],
+                  "description": "One or more images / PDFs. Repeat the `files` key to add more (max 30 per request)."
+                },
+                {
+                  "key": "mode",
+                  "type": "text",
+                  "value": "auto",
+                  "description": "`single` = all files are pages of ONE document; `batch` = one document per file; `auto` picks for you."
+                },
+                {
+                  "key": "source",
+                  "type": "text",
+                  "value": "upload",
+                  "description": "`upload` or `camera`"
+                },
+                {
+                  "key": "pages_meta",
+                  "type": "text",
+                  "value": "[{\"corners\": [[0,0],[1,0],[1,1],[0,1]], \"rotation\": 0}]",
+                  "description": "Optional JSON list aligned with `files`: crop corners (0..1) and rotation per page.",
+                  "disabled": true
+                },
+                {
+                  "key": "llm_mode",
+                  "type": "text",
+                  "value": "fallback",
+                  "description": "Optional override: `always` | `fallback` | `off`",
+                  "disabled": true
+                }
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 201', function () { pm.response.to.have.status(201); });",
+                  "const j = pm.response.json();",
+                  "const v = (j.documents && j.documents[0]) ? j.documents[0].id : null;",
+                  "if (v) { pm.collectionVariables.set('doc_id', v); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List documents",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/documents?limit=50&offset=0",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "documents"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "review",
+                  "description": "Comma-separated: queued, processing, ready, review, approved, failed",
+                  "disabled": true
+                },
+                {
+                  "key": "q",
+                  "value": "",
+                  "description": "Search filename, vendor or document number",
+                  "disabled": true
+                },
+                {
+                  "key": "limit",
+                  "value": "50",
+                  "description": "Max 200"
+                },
+                {
+                  "key": "offset",
+                  "value": "0"
+                }
+              ]
+            },
+            "description": "Your documents, newest first. Returns `{total, items}`."
+          },
+          "response": []
+        },
+        {
+          "name": "Get document",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/documents/{{doc_id}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "documents",
+                "{{doc_id}}"
+              ]
+            },
+            "description": "Full detail: extraction (with per-field evidence), validation and pipeline log. Saves the first line-item and tax-line ids into `{{line_item_id}}` / `{{tax_id}}`."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const j = pm.response.json();",
+                  "const ex = j.extraction || {};",
+                  "if (ex.line_items && ex.line_items.length) { pm.collectionVariables.set('line_item_id', ex.line_items[0].id); }",
+                  "if (ex.taxes && ex.taxes.length) { pm.collectionVariables.set('tax_id', ex.taxes[0].id); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get status (polling)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/documents/{{doc_id}}/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "documents",
+                "{{doc_id}}",
+                "status"
+              ]
+            },
+            "description": "Lightweight: `{id, status, progress, progress_message, error}`."
+          },
+          "response": []
+        },
+        {
+          "name": "Page image",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/documents/{{doc_id}}/pages/1/image?variant=processed",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "documents",
+                "{{doc_id}}",
+                "pages",
+                "1",
+                "image"
+              ],
+              "query": [
+                {
+                  "key": "variant",
+                  "value": "processed",
+                  "description": "`processed` | `original` | `thumb`"
+                }
+              ]
+            },
+            "description": "Returns the page as an image (JPEG/PNG/WebP). Use **Send and Download** in Postman to save it."
+          },
+          "response": []
+        },
+        {
+          "name": "Page OCR tokens",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/documents/{{doc_id}}/pages/1/tokens",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "documents",
+                "{{doc_id}}",
+                "pages",
+                "1",
+                "tokens"
+              ]
+            },
+            "description": "OCR tokens with boxes normalised to 0..1. Used for evidence highlighting."
+          },
+          "response": []
+        },
+        {
+          "name": "Download original file",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/documents/{{doc_id}}/source",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "documents",
+                "{{doc_id}}",
+                "source"
+              ]
+            },
+            "description": "The original uploaded file (first file of the document)."
+          },
+          "response": []
+        },
+        {
+          "name": "Edit / verify fields",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/documents/{{doc_id}}/extraction",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "documents",
+                "{{doc_id}}",
+                "extraction"
+              ]
+            },
+            "description": "`updates[].path` is one of: `document_type`, `header.<key>`, `summary.<key>`, `line_items.<item_id>.<field>`, `taxes.<tax_id>.<label|rate|base|amount>`. Validation re-runs automatically.\n\n`verify` marks the listed paths as confirmed without changing them.\n\n409 while the document is still processing.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"updates\": [\n    {\n      \"path\": \"header.vendor_name\",\n      \"value\": \"Acme Supplies Pty Ltd\"\n    },\n    {\n      \"path\": \"summary.grand_total\",\n      \"value\": \"1100.00\"\n    },\n    {\n      \"path\": \"line_items.{{line_item_id}}.quantity\",\n      \"value\": \"2\"\n    }\n  ],\n  \"verify\": [\n    \"header.document_number\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Add line item",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/documents/{{doc_id}}/line-items",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "documents",
+                "{{doc_id}}",
+                "line-items"
+              ]
+            },
+            "description": "Adds an empty line. Set `after_id` to insert after an existing line, or leave `null` to append. The new id is saved into `{{line_item_id}}`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"after_id\": null\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const j = pm.response.json();",
+                  "const v = j.new_id;",
+                  "if (v) { pm.collectionVariables.set('line_item_id', v); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Delete line item",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/documents/{{doc_id}}/line-items/{{line_item_id}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "documents",
+                "{{doc_id}}",
+                "line-items",
+                "{{line_item_id}}"
+              ]
+            },
+            "description": "Audited. 404 if the id doesn't exist on this document."
+          },
+          "response": []
+        },
+        {
+          "name": "Add tax line",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/documents/{{doc_id}}/taxes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "documents",
+                "{{doc_id}}",
+                "taxes"
+              ]
+            },
+            "description": "Adds an empty tax line. The new id is saved into `{{tax_id}}`."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const j = pm.response.json();",
+                  "const v = j.new_id;",
+                  "if (v) { pm.collectionVariables.set('tax_id', v); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Delete tax line",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/documents/{{doc_id}}/taxes/{{tax_id}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "documents",
+                "{{doc_id}}",
+                "taxes",
+                "{{tax_id}}"
+              ]
+            },
+            "description": "Audited."
+          },
+          "response": []
+        },
+        {
+          "name": "Recalculate",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/documents/{{doc_id}}/recalculate",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "documents",
+                "{{doc_id}}",
+                "recalculate"
+              ]
+            },
+            "description": "Re-runs the Decimal validation engine on the current values."
+          },
+          "response": []
+        },
+        {
+          "name": "Approve",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/documents/{{doc_id}}/approve",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "documents",
+                "{{doc_id}}",
+                "approve"
+              ]
+            },
+            "description": "Marks the extraction approved. Returns **409** with a list of blocking `reasons` unless the issues are resolved or you pass `\"acknowledge\": true`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"acknowledge\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Reprocess",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/documents/{{doc_id}}/reprocess",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "documents",
+                "{{doc_id}}",
+                "reprocess"
+              ]
+            },
+            "description": "Discards the extraction and runs the pipeline again. `llm_mode` is optional: `always` | `fallback` | `off`. 409 if already processing.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"llm_mode\": \"always\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Audit trail",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/documents/{{doc_id}}/audit",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "documents",
+                "{{doc_id}}",
+                "audit"
+              ]
+            },
+            "description": "Every change made to this document."
+          },
+          "response": []
+        },
+        {
+          "name": "Export document",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/documents/{{doc_id}}/export?format=json",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "documents",
+                "{{doc_id}}",
+                "export"
+              ],
+              "query": [
+                {
+                  "key": "format",
+                  "value": "json",
+                  "description": "`json` | `csv` | `xlsx` | `pdf`"
+                }
+              ]
+            },
+            "description": "File download. Use **Send and Download** for xlsx/pdf. 409 if there is no extraction yet."
+          },
+          "response": []
+        },
+        {
+          "name": "Delete document",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/documents/{{doc_id}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "documents",
+                "{{doc_id}}"
+              ]
+            },
+            "description": "Deletes the document and its files. 204. 409 while it is processing."
+          },
+          "response": []
+        }
+      ],
+      "description": "Upload, review and approve invoices/receipts. All endpoints only see **your own** documents (another user's id returns 404)."
+    },
+    {
+      "name": "Price Book",
+      "item": [
+        {
+          "name": "List / search items",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/pricebook",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pricebook"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "",
+                  "description": "Search name, description or SKU",
+                  "disabled": true
+                },
+                {
+                  "key": "category",
+                  "value": "All",
+                  "description": "A category name, or `All`",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Returns `{items, categories}`."
+          },
+          "response": []
+        },
+        {
+          "name": "Check duplicates",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/pricebook/check-duplicates",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pricebook",
+                "check-duplicates"
+              ]
+            },
+            "description": "Finds similar existing items (same SKU / same name / fuzzy match).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Concrete mix 20 kg\",\n  \"sku\": \"CM-20\",\n  \"unit\": \"bag\",\n  \"exclude_id\": null\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Create item",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/pricebook",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pricebook"
+              ]
+            },
+            "description": "`tax_mode`: `default` | `rate` | `not_taxable` (`tax_rate` required when `rate`). Currency is an ISO 4217 code. Saves the id into `{{item_id}}`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Concrete mix 20kg\",\n  \"description\": \"General purpose\",\n  \"sku\": \"CM-20\",\n  \"rate\": \"12.50\",\n  \"currency\": \"USD\",\n  \"unit\": \"bag\",\n  \"category\": \"Materials\",\n  \"tax_mode\": \"default\",\n  \"tax_rate\": null,\n  \"vendor\": \"Acme Supplies\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 201', function () { pm.response.to.have.status(201); });",
+                  "const j = pm.response.json();",
+                  "const v = j.id;",
+                  "if (v) { pm.collectionVariables.set('item_id', v); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Export price book",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/pricebook/export?format=csv",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pricebook",
+                "export"
+              ],
+              "query": [
+                {
+                  "key": "format",
+                  "value": "csv",
+                  "description": "`csv` | `xlsx` | `json` | `pdf`"
+                },
+                {
+                  "key": "category",
+                  "value": "All",
+                  "description": "Optional category filter",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "File download."
+          },
+          "response": []
+        },
+        {
+          "name": "Get item (with history)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/pricebook/{{item_id}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pricebook",
+                "{{item_id}}"
+              ]
+            },
+            "description": "Includes the price history."
+          },
+          "response": []
+        },
+        {
+          "name": "Update item",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/pricebook/{{item_id}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pricebook",
+                "{{item_id}}"
+              ]
+            },
+            "description": "Send the **full** item (same shape as create). Rate changes are recorded in price history.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Concrete mix 20kg\",\n  \"description\": \"General purpose\",\n  \"sku\": \"CM-20\",\n  \"rate\": \"13.00\",\n  \"currency\": \"USD\",\n  \"unit\": \"bag\",\n  \"category\": \"Materials\",\n  \"tax_mode\": \"default\",\n  \"tax_rate\": null,\n  \"vendor\": \"Acme Supplies\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Delete item",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/pricebook/{{item_id}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pricebook",
+                "{{item_id}}"
+              ]
+            },
+            "description": "204."
+          },
+          "response": []
+        },
+        {
+          "name": "Bulk delete",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/pricebook/bulk-delete",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pricebook",
+                "bulk-delete"
+              ]
+            },
+            "description": "Returns `{deleted: n}`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"ids\": [\n    \"{{item_id}}\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Bulk set category",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/pricebook/bulk-category",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pricebook",
+                "bulk-category"
+              ]
+            },
+            "description": "Returns `{updated: n}`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"ids\": [\n    \"{{item_id}}\"\n  ],\n  \"category\": \"Materials\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Stage items from a document",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/pricebook/stage",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pricebook",
+                "stage"
+              ]
+            },
+            "description": "Turns a document's extracted line items into staged price-book rows, with duplicate matches. `item_ids: null` = all lines. Review the result, then send decisions to **Commit**.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"document_id\": \"{{doc_id}}\",\n  \"item_ids\": null\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Import CSV / XLSX",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/pricebook/import",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pricebook",
+                "import"
+              ]
+            },
+            "description": "Returns staged rows for review (nothing is saved yet). Send decisions to **Commit**.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": [],
+                  "description": "CSV or XLSX, max 10 MB"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Commit staged decisions",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/pricebook/commit",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pricebook",
+                "commit"
+              ]
+            },
+            "description": "`action` is `create` | `update` | `skip`. `target_id` is the existing item to update (only for `update`). Trim the list to what you actually want before sending.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"decisions\": [\n    {\n      \"action\": \"create\",\n      \"target_id\": null,\n      \"data\": {\n        \"name\": \"Concrete mix 20kg\",\n        \"description\": \"General purpose\",\n        \"sku\": \"CM-20\",\n        \"rate\": \"12.50\",\n        \"currency\": \"USD\",\n        \"unit\": \"bag\",\n        \"category\": \"Materials\",\n        \"tax_mode\": \"default\",\n        \"tax_rate\": null,\n        \"vendor\": \"Acme Supplies\"\n      }\n    },\n    {\n      \"action\": \"update\",\n      \"target_id\": \"{{item_id}}\",\n      \"data\": {\n        \"name\": \"Concrete mix 20kg\",\n        \"description\": \"General purpose\",\n        \"sku\": \"CM-20\",\n        \"rate\": \"14.00\",\n        \"currency\": \"USD\",\n        \"unit\": \"bag\",\n        \"category\": \"Materials\",\n        \"tax_mode\": \"default\",\n        \"tax_rate\": null,\n        \"vendor\": \"Acme Supplies\"\n      }\n    },\n    {\n      \"action\": \"skip\",\n      \"target_id\": null,\n      \"data\": {\n        \"name\": \"Concrete mix 20kg\",\n        \"description\": \"General purpose\",\n        \"sku\": \"CM-20\",\n        \"rate\": \"12.50\",\n        \"currency\": \"USD\",\n        \"unit\": \"bag\",\n        \"category\": \"Materials\",\n        \"tax_mode\": \"default\",\n        \"tax_rate\": null,\n        \"vendor\": \"Acme Supplies\"\n      }\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ],
+      "description": "Reusable items with rates. Document line items can be staged here, duplicates are flagged, and everything is import/exportable."
+    },
+    {
+      "name": "Clients",
+      "item": [
+        {
+          "name": "List clients",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/clients?limit=100&offset=0",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "clients"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "",
+                  "description": "Search name, company, email, phone or city",
+                  "disabled": true
+                },
+                {
+                  "key": "limit",
+                  "value": "100",
+                  "description": "1-500"
+                },
+                {
+                  "key": "offset",
+                  "value": "0"
+                }
+              ]
+            },
+            "description": "Returns `{total, items}`."
+          },
+          "response": []
+        },
+        {
+          "name": "Create client",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/clients",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "clients"
+              ]
+            },
+            "description": "Only `name` is required. `source` is `manual` | `contacts` | `business_card`. Email must be valid; phone must have 7-15 digits. Saves the id into `{{client_id}}`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Jane Doe\",\n  \"company\": \"Doe Builders\",\n  \"email\": \"jane@doebuilders.com\",\n  \"phone\": \"+61 412 345 678\",\n  \"job_title\": \"Director\",\n  \"website\": \"https://doebuilders.com\",\n  \"street\": \"1 Main St\",\n  \"city\": \"Sydney\",\n  \"state\": \"NSW\",\n  \"zip_code\": \"2000\",\n  \"country\": \"Australia\",\n  \"tax_id\": \"12 345 678 901\",\n  \"source\": \"manual\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 201', function () { pm.response.to.have.status(201); });",
+                  "const j = pm.response.json();",
+                  "const v = j.id;",
+                  "if (v) { pm.collectionVariables.set('client_id', v); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get client",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/clients/{{client_id}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "clients",
+                "{{client_id}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Update client",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/clients/{{client_id}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "clients",
+                "{{client_id}}"
+              ]
+            },
+            "description": "Partial update: send only the fields to change. Send `null` to clear a field.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"company\": \"Doe Builders Pty Ltd\",\n  \"phone\": \"+61 412 345 679\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Delete client",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/clients/{{client_id}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "clients",
+                "{{client_id}}"
+              ]
+            },
+            "description": "204."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Business Cards",
+      "item": [
+        {
+          "name": "Extract business card",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/business-cards/extract",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "business-cards",
+                "extract"
+              ]
+            },
+            "description": "Reads a card and returns structured contact details. **Nothing is saved**: review the result, then create the client with **Clients → Create client** (`source: business_card`).",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "files",
+                  "type": "file",
+                  "src": [],
+                  "description": "Front first, then optionally the back (a 2-page PDF = front + back). JPG, PNG, WEBP, HEIC, TIFF, BMP, GIF or PDF."
+                },
+                {
+                  "key": "llm_mode",
+                  "type": "text",
+                  "value": "fallback",
+                  "description": "Optional: `always` | `fallback` | `off`. Defaults to your saved setting.",
+                  "disabled": true
+                }
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "System & Data",
+      "item": [
+        {
+          "name": "Health (public)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/health",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "health"
+              ]
+            },
+            "description": "Liveness check: `{status: 'ok', version}`.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "System info",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/system",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "system"
+              ]
+            },
+            "description": "OCR engines, LLM providers (no secrets), limits, database kind, review thresholds."
+          },
+          "response": []
+        },
+        {
+          "name": "Get settings",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/settings",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "settings"
+              ]
+            },
+            "description": "Your adjustable settings."
+          },
+          "response": []
+        },
+        {
+          "name": "Update settings",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/settings",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "settings"
+              ]
+            },
+            "description": "Replaces your settings. `llm_mode`: always | fallback | off. `date_order`: auto | DMY | MDY | YMD.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"llm_mode\": \"always\",\n  \"date_order\": \"DMY\",\n  \"display_currency\": null,\n  \"auto_crop\": true,\n  \"tax_presets\": [\n    \"10\",\n    \"5\"\n  ],\n  \"custom_units\": [],\n  \"categories\": [\n    \"Services\",\n    \"Materials\"\n  ],\n  \"default_currency_for_new_items\": null\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Options (units, currencies, types)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/options",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "options"
+              ]
+            },
+            "description": "Data for pickers."
+          },
+          "response": []
+        },
+        {
+          "name": "Dashboard",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/dashboard",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "dashboard"
+              ]
+            },
+            "description": "Counts, totals by currency, recent documents and the review queue."
+          },
+          "response": []
+        },
+        {
+          "name": "List extracted line items",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/line-items",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "line-items"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "",
+                  "description": "Search name, description or vendor",
+                  "disabled": true
+                },
+                {
+                  "key": "category",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "currency",
+                  "value": "",
+                  "description": "ISO code, e.g. USD",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "description": "Line status, e.g. needs_review",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Line items across all your documents. Returns `{total, items}` (max 2000)."
+          },
+          "response": []
+        },
+        {
+          "name": "Export extracted line items",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/line-items/export?format=csv",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "line-items",
+                "export"
+              ],
+              "query": [
+                {
+                  "key": "format",
+                  "value": "csv",
+                  "description": "`csv` | `xlsx` | `json`"
+                },
+                {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "category",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "currency",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "File download of the same rows."
+          },
+          "response": []
+        }
+      ]
+    }
+  ]
+}

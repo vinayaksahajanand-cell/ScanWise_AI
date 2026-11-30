@@ -15,7 +15,7 @@ from pydantic import BaseModel
 from rapidfuzz import fuzz
 from sqlalchemy.orm import Session
 
-from app.models import AuditEvent, PriceBookItem, PriceHistory
+from app.models import AuditEvent, Document, PriceBookItem, PriceHistory
 from app.pipeline.normalize.category import canonical_category, classify_item
 from app.pipeline.normalize.money import dec, parse_number, parse_percent, to_canonical
 from app.pipeline.normalize.tax import tax_mode_from_rate
@@ -71,13 +71,13 @@ class CommitDecision(BaseModel):
     target_id: str | None = None
 
 
-def find_matches(db: Session, name: str, sku: str | None = None, unit: str | None = None,
+def find_matches(db: Session, name: str, owner_id: str, sku: str | None = None, unit: str | None = None,
                  exclude_id: str | None = None, limit: int = 3) -> list[PriceBookMatch]:
     norm = normalize_name(name)
     if not norm:
         return []
     out: list[PriceBookMatch] = []
-    for item in db.query(PriceBookItem).all():
+    for item in db.query(PriceBookItem).filter(PriceBookItem.owner_id == owner_id).all():
         if item.id == exclude_id:
             continue
         reason = None
@@ -103,12 +103,14 @@ def find_matches(db: Session, name: str, sku: str | None = None, unit: str | Non
     return out[:limit]
 
 
-def make_matcher(session_factory):
+def make_matcher(session_factory, owner_id: str | None):
     def matcher(items: list[LineItem], currency: str | None) -> None:
+        if owner_id is None:
+            return
         with session_factory() as db:
             for li in items:
                 if li.name.value:
-                    li.pricebook_matches = find_matches(db, li.name.value, li.sku.value, li.unit.value)
+                    li.pricebook_matches = find_matches(db, li.name.value, owner_id, li.sku.value, li.unit.value)
     return matcher
 
 
@@ -145,10 +147,10 @@ def item_from_line(li: LineItem, currency: str | None, vendor: str | None, docum
     ), warnings
 
 
-def stage(db: Session, datas: list[tuple[ItemData, list[str], str | None]]) -> list[StagedItem]:
+def stage(db: Session, datas: list[tuple[ItemData, list[str], str | None]], owner_id: str) -> list[StagedItem]:
     staged = []
     for i, (data, warnings, src_id) in enumerate(datas):
-        matches = find_matches(db, data.name, data.sku, data.unit)
+        matches = find_matches(db, data.name, owner_id, data.sku, data.unit)
         action, target = "create", None
         if matches and matches[0].score >= 0.97 and (not data.unit or not matches[0].unit or matches[0].unit == data.unit):
             m = matches[0]
@@ -166,8 +168,8 @@ def _record_history(db: Session, item: PriceBookItem, note: str) -> None:
                         source_document_id=item.source_document_id, note=note))
 
 
-def create_item(db: Session, data: ItemData, note: str = "created") -> PriceBookItem:
-    item = PriceBookItem(**data.model_dump(), normalized_name=normalize_name(data.name))
+def create_item(db: Session, data: ItemData, owner_id: str, note: str = "created") -> PriceBookItem:
+    item = PriceBookItem(**data.model_dump(), owner_id=owner_id, normalized_name=normalize_name(data.name))
     db.add(item)
     db.flush()
     _record_history(db, item, note)
@@ -189,15 +191,18 @@ def update_item(db: Session, item: PriceBookItem, data: ItemData, note: str = "u
     return item
 
 
-def commit(db: Session, decisions: list[CommitDecision]) -> dict:
+def commit(db: Session, decisions: list[CommitDecision], owner_id: str) -> dict:
     created = updated = skipped = 0
+    own_docs = {r[0] for r in db.query(Document.id).filter(Document.owner_id == owner_id).all()}
     for d in decisions:
+        if d.data.source_document_id and d.data.source_document_id not in own_docs:
+            d.data.source_document_id = None  # never link to someone else's document
         if d.action == "skip":
             skipped += 1
             continue
         if d.action == "update" and d.target_id:
             item = db.get(PriceBookItem, d.target_id)
-            if item is not None:
+            if item is not None and item.owner_id == owner_id:
                 data = d.data
                 # keep fields the new source did not provide
                 merged = ItemData(**{**{k: getattr(item, k) for k in ItemData.model_fields},
@@ -205,7 +210,7 @@ def commit(db: Session, decisions: list[CommitDecision]) -> dict:
                 update_item(db, item, merged, note="updated from document" if data.source_document_id else "updated")
                 updated += 1
                 continue
-        create_item(db, d.data, note="added from document" if d.data.source_document_id else "created")
+        create_item(db, d.data, owner_id, note="added from document" if d.data.source_document_id else "created")
         created += 1
     db.commit()
     return {"created": created, "updated": updated, "skipped": skipped}

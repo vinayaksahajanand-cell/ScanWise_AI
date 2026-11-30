@@ -1,4 +1,6 @@
 import type {
+  AuthConfig,
+  AuthUser,
   CardScanResult,
   Client,
   ClientInput,
@@ -8,6 +10,7 @@ import type {
   ExtractedRow,
   Extraction,
   ItemData,
+  ManagedUser,
   OcrToken,
   Options,
   PriceBookItem,
@@ -15,6 +18,17 @@ import type {
   SystemInfo,
   UserSettings,
 } from "./types";
+
+/** Sent on every call: the backend only accepts cookie-authenticated writes that carry it (CSRF defence). */
+const CSRF = { "X-Requested-With": "XMLHttpRequest" };
+export const UNAUTHORIZED_EVENT = "sw:unauthorized";
+
+/** Tell the app the session ended (expired, signed out elsewhere, account disabled) so it can go to /login. */
+function sessionEnded(path: string) {
+  if (typeof window === "undefined") return;
+  if (path.startsWith("/api/auth/login") || path.startsWith("/api/auth/register") || path.startsWith("/api/auth/me")) return;
+  window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
+}
 
 export const API_BASE = (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/$/, "");
 
@@ -46,6 +60,7 @@ function messageFrom(detail: unknown, fallback: string): string {
 
 export async function api<T>(path: string, init?: RequestInit & { json?: unknown }): Promise<T> {
   const headers = new Headers(init?.headers);
+  for (const [k, v] of Object.entries(CSRF)) headers.set(k, v);
   let body = init?.body;
   if (init?.json !== undefined) {
     headers.set("Content-Type", "application/json");
@@ -66,6 +81,7 @@ export async function api<T>(path: string, init?: RequestInit & { json?: unknown
     data = text;
   }
   if (!res.ok) {
+    if (res.status === 401) sessionEnded(path);
     const detail = (data as { detail?: unknown } | null)?.detail ?? data;
     throw new ApiError(res.status, messageFrom(detail, `Request failed (${res.status})`), detail);
   }
@@ -103,6 +119,7 @@ export function uploadDocuments(
     if (opts.llmMode) fd.append("llm_mode", opts.llmMode);
     const xhr = new XMLHttpRequest();
     xhr.open("POST", `${API_BASE}/api/documents`);
+    for (const [k, v] of Object.entries(CSRF)) xhr.setRequestHeader(k, v);
     xhr.upload.onprogress = (e) => {
       if (e.lengthComputable) onProgress?.(e.loaded / e.total);
     };
@@ -116,6 +133,7 @@ export function uploadDocuments(
       }
       if (xhr.status >= 200 && xhr.status < 300) resolve(data as UploadResult);
       else {
+        if (xhr.status === 401) sessionEnded("/api/documents");
         const detail = (data as { detail?: unknown } | null)?.detail ?? data;
         reject(new ApiError(xhr.status, messageFrom(detail, `Upload failed (${xhr.status})`), detail));
       }
@@ -125,6 +143,22 @@ export function uploadDocuments(
 }
 
 export const Api = {
+  // --- accounts -------------------------------------------------------------
+  authConfig: () => api<AuthConfig>("/api/auth/config"),
+  me: () => api<AuthUser>("/api/auth/me"),
+  login: (email: string, password: string) => api<{ user: AuthUser }>("/api/auth/login", { method: "POST", json: { email, password } }),
+  register: (name: string, email: string, password: string) =>
+    api<{ user: AuthUser }>("/api/auth/register", { method: "POST", json: { name, email, password } }),
+  logout: () => api<void>("/api/auth/logout", { method: "POST" }),
+  logoutEverywhere: () => api<void>("/api/auth/logout-everywhere", { method: "POST" }),
+  updateProfile: (data: { name?: string; email?: string }) => api<AuthUser>("/api/auth/me", { method: "PATCH", json: data }),
+  changePassword: (current_password: string, new_password: string) =>
+    api<{ ok: boolean }>("/api/auth/change-password", { method: "POST", json: { current_password, new_password } }),
+  users: () => api<{ items: ManagedUser[] }>("/api/users"),
+  createUser: (data: { name: string; email: string; password: string; role: string }) => api<AuthUser>("/api/users", { method: "POST", json: data }),
+  updateUser: (id: string, data: { name?: string; role?: string; is_active?: boolean }) => api<AuthUser>(`/api/users/${id}`, { method: "PATCH", json: data }),
+  resetUserPassword: (id: string, new_password: string) => api<void>(`/api/users/${id}/reset-password`, { method: "POST", json: { new_password } }),
+
   system: () => api<SystemInfo>("/api/system"),
   options: () => api<Options>("/api/options"),
   settings: () => api<UserSettings>("/api/settings"),

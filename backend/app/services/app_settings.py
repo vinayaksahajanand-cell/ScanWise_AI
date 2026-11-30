@@ -1,4 +1,8 @@
-"""User-adjustable settings persisted in the database (never secrets)."""
+"""User-adjustable settings persisted in the database (never secrets).
+
+Each signed-in user has their own settings, stored as ``"<user_id>:<name>"`` rows. Bare ``"<name>"``
+rows are the pre-accounts global settings; they act as defaults until a user saves their own.
+"""
 
 from __future__ import annotations
 
@@ -21,17 +25,26 @@ class UserSettings(BaseModel):
     default_currency_for_new_items: str | None = None
 
 
-def load_settings(db: Session) -> UserSettings:
-    rows = {r.key: r.value for r in db.query(AppSetting).all()}
-    data: dict[str, Any] = {k: v for k, v in rows.items() if k in UserSettings.model_fields}
+def load_settings(db: Session, user_id: str | None = None) -> UserSettings:
+    prefix = f"{user_id}:" if user_id else None
+    data: dict[str, Any] = {}
+    for r in db.query(AppSetting).all():
+        if ":" not in r.key and r.key in UserSettings.model_fields:
+            data[r.key] = r.value  # legacy global default
+    if prefix:
+        for r in db.query(AppSetting).filter(AppSetting.key.like(f"{prefix}%")).all():
+            name = r.key[len(prefix):]
+            if name in UserSettings.model_fields:
+                data[name] = r.value
     try:
         return UserSettings(**data)
     except Exception:  # noqa: BLE001
         return UserSettings()
 
 
-def save_settings(db: Session, new: UserSettings) -> UserSettings:
-    for key, value in new.model_dump().items():
+def save_settings(db: Session, new: UserSettings, user_id: str) -> UserSettings:
+    for name, value in new.model_dump().items():
+        key = f"{user_id}:{name}"
         row = db.get(AppSetting, key)
         if row is None:
             db.add(AppSetting(key=key, value=value))

@@ -33,6 +33,15 @@ class Settings(BaseSettings):
         default_factory=lambda: ["http://localhost:3000", "http://127.0.0.1:3000"]
     )
 
+    # --- authentication ----------------------------------------------------
+    secret_key: str | None = None  # signs session tokens; default: generated once and kept in data_dir/.secret_key
+    session_hours: int = 24 * 7  # how long a sign-in lasts
+    cookie_secure: bool = False  # set true when served over HTTPS (cookie is then never sent over plain HTTP)
+    allow_registration: bool = True  # false: only an admin can create accounts (the very first account is always allowed)
+    min_password_length: int = 8
+    login_max_attempts: int = 5  # failed sign-ins per email+IP before a temporary lock
+    login_lock_minutes: int = 15
+
     # --- limits ------------------------------------------------------------
     max_upload_mb: int = 40
     max_files_per_request: int = 30
@@ -84,6 +93,26 @@ class Settings(BaseSettings):
     compatible_api_key: str | None = None
     compatible_model: str | None = None
     compatible_base_url: str | None = None
+
+    @property
+    def signing_key(self) -> str:
+        """Secret used to sign sessions: SECRET_KEY, or a random key generated once and persisted next to the data."""
+        if self.secret_key:
+            return self.secret_key
+        path = self.data_dir / ".secret_key"
+        if path.exists():
+            key = path.read_text(encoding="utf-8").strip()
+            if key:
+                return key
+        import secrets
+
+        key = secrets.token_urlsafe(48)
+        path.write_text(key, encoding="utf-8")
+        try:
+            path.chmod(0o600)
+        except OSError:
+            pass
+        return key
 
     @property
     def files_dir(self) -> Path:

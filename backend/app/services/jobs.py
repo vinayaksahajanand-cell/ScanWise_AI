@@ -41,7 +41,8 @@ def process_document(doc_id: str) -> None:
         doc.progress_message = "Starting"
         doc.error = None
         db.commit()
-        user = load_settings(db)
+        owner_id = doc.owner_id
+        user = load_settings(db, owner_id)
         sources = [
             PageSource(page_no=p.page_no, kind=p.source_kind, file_path=storage.path(p.source_file), pdf_index=p.pdf_index,
                        corners=p.corners, rotation=p.rotation or 0, auto_crop=bool(p.auto_crop) and user.auto_crop)
@@ -67,7 +68,7 @@ def process_document(doc_id: str) -> None:
         except Exception:  # noqa: BLE001
             log.debug("progress update failed", exc_info=True)
 
-    pipeline = Pipeline(settings, progress, make_matcher(SessionLocal), llm_mode, date_order)
+    pipeline = Pipeline(settings, progress, make_matcher(SessionLocal, owner_id), llm_mode, date_order)
     t0 = time.perf_counter()
     try:
         result = pipeline.run(sources)

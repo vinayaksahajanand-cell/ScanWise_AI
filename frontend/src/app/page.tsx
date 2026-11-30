@@ -291,7 +291,7 @@ export default function DashboardPage() {
                     <div className="min-w-0">
                       <div className="truncate font-medium">Vision AI · {sys?.llm.active ?? "not configured"}</div>
                       <div className="text-muted">
-                        {sys?.llm.active ? `Mode: ${sys.llm.mode}` : "Add an API key in backend/.env to cross-check every value with a vision model."}
+                        {sys?.llm.active ? `Mode: ${sys.llm.mode}` : "Not set up yet. An administrator can add an API key in backend/.env to cross-check every value with a vision model."}
                       </div>
                     </div>
                   </div>

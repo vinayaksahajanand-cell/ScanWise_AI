@@ -9,8 +9,9 @@ from pydantic import BaseModel, field_validator
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
+from app.auth.deps import get_current_user
 from app.db import get_db
-from app.models import AuditEvent, Client, iso_utc
+from app.models import AuditEvent, Client, User, iso_utc
 
 router = APIRouter(prefix="/api/clients", tags=["clients"])
 
@@ -95,16 +96,16 @@ def client_dict(c: Client) -> dict:
             "created_at": iso_utc(c.created_at), "updated_at": iso_utc(c.updated_at)}
 
 
-def _get(db: Session, client_id: str) -> Client:
+def _get(db: Session, client_id: str, user: User) -> Client:
     c = db.get(Client, client_id)
-    if c is None:
+    if c is None or c.owner_id != user.id:
         raise HTTPException(404, "Client not found")
     return c
 
 
 @router.get("")
-def list_clients(q: str | None = None, limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0), db: Session = Depends(get_db)):
-    query = db.query(Client)
+def list_clients(q: str | None = None, limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0), db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    query = db.query(Client).filter(Client.owner_id == user.id)
     if q and q.strip():
         like = f"%{q.strip().lower()}%"
         query = query.filter(or_(Client.name.ilike(like), Client.company.ilike(like), Client.email.ilike(like),
@@ -115,8 +116,8 @@ def list_clients(q: str | None = None, limit: int = Query(100, ge=1, le=500), of
 
 
 @router.post("", status_code=201)
-def create_client(body: ClientIn, db: Session = Depends(get_db)):
-    c = Client(**body.checked())
+def create_client(body: ClientIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    c = Client(**body.checked(), owner_id=user.id)
     db.add(c)
     db.flush()
     db.add(AuditEvent(entity_type="client", entity_id=c.id, action="created", detail=f"source: {c.source}"))
@@ -125,13 +126,13 @@ def create_client(body: ClientIn, db: Session = Depends(get_db)):
 
 
 @router.get("/{client_id}")
-def get_client(client_id: str, db: Session = Depends(get_db)):
-    return client_dict(_get(db, client_id))
+def get_client(client_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    return client_dict(_get(db, client_id, user))
 
 
 @router.patch("/{client_id}")
-def update_client(client_id: str, body: ClientPatch, db: Session = Depends(get_db)):
-    c = _get(db, client_id)
+def update_client(client_id: str, body: ClientPatch, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    c = _get(db, client_id, user)
     changes = body.model_dump(exclude_unset=True)
     if "name" in changes:
         name = _clean(changes["name"])
@@ -150,8 +151,8 @@ def update_client(client_id: str, body: ClientPatch, db: Session = Depends(get_d
 
 
 @router.delete("/{client_id}", status_code=204)
-def delete_client(client_id: str, db: Session = Depends(get_db)):
-    c = _get(db, client_id)
+def delete_client(client_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    c = _get(db, client_id, user)
     db.delete(c)
     db.add(AuditEvent(entity_type="client", entity_id=client_id, action="deleted"))
     db.commit()

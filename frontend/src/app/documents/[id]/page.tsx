@@ -253,7 +253,8 @@ function DocumentInner() {
   const doneFields = r ? r.high_confidence + r.verified : 0;
   const totalFields = r?.total_fields ?? 0;
   const categories = settings?.categories ?? ["Services", "Materials"];
-  const visionUsed = ex?.extractors.find((e) => e.startsWith("vision:"));
+  // Administrators get "vision:<provider>/<model>"; members get just "vision" (the provider is hidden from them).
+  const visionUsed = ex?.extractors.find((e) => e === "vision" || e.startsWith("vision:"));
 
   const header = (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border bg-surface/90 px-3 py-2.5 backdrop-blur sm:px-4">
@@ -464,7 +465,7 @@ function DocumentInner() {
                         </Badge>
                         {visionUsed ? (
                           <Badge tone="info">
-                            <Bot className="size-3" /> {visionUsed.replace("vision:", "").split("/")[0]}
+                            <Bot className="size-3" /> {visionUsed === "vision" ? "Vision AI" : visionUsed.replace("vision:", "").split("/")[0]}
                           </Badge>
                         ) : null}
                       </div>

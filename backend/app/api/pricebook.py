@@ -11,14 +11,23 @@ from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app import exports
+from app.auth.deps import get_current_user
 from app.db import get_db
-from app.models import AuditEvent, Document, PriceBookItem, iso_utc
+from app.models import AuditEvent, Document, PriceBookItem, User, iso_utc
 from app.pipeline.normalize.money import parse_number, parse_percent, to_canonical
 from app.pipeline.normalize.units import normalize_unit, unit_display
 from app.schemas.extraction import ExtractionResult
 from app.services import pricebook as pb
 
 router = APIRouter(prefix="/api/pricebook", tags=["price book"])
+
+
+def _own_item(db: Session, item_id: str, user: User) -> PriceBookItem:
+    """The caller's own item, or 404 (never reveal that someone else's id exists)."""
+    item = db.get(PriceBookItem, item_id)
+    if item is None or item.owner_id != user.id:
+        raise HTTPException(404, "Item not found")
+    return item
 
 
 class ItemIn(BaseModel):
@@ -98,15 +107,15 @@ def item_out(i: PriceBookItem, with_history: bool = False) -> dict:
 
 
 @router.get("", summary="List / search price-book items")
-def list_items(q: str | None = None, category: str | None = None, db: Session = Depends(get_db)):
-    query = db.query(PriceBookItem)
+def list_items(q: str | None = None, category: str | None = None, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    query = db.query(PriceBookItem).filter(PriceBookItem.owner_id == user.id)
     if category and category.lower() != "all":
         query = query.filter(PriceBookItem.category == category)
     if q:
         like = f"%{q}%"
         query = query.filter(or_(PriceBookItem.name.ilike(like), PriceBookItem.description.ilike(like), PriceBookItem.sku.ilike(like)))
     items = query.order_by(PriceBookItem.category.desc(), PriceBookItem.name.asc()).all()
-    cats = [r[0] for r in db.query(PriceBookItem.category).distinct().all()]
+    cats = [r[0] for r in db.query(PriceBookItem.category).filter(PriceBookItem.owner_id == user.id).distinct().all()]
     return {"items": [item_out(i) for i in items], "categories": sorted(set(cats) | {"Services", "Materials"})}
 
 
@@ -118,21 +127,21 @@ class DupCheck(BaseModel):
 
 
 @router.post("/check-duplicates", summary="Find existing items similar to a name/SKU")
-def check_duplicates(body: DupCheck, db: Session = Depends(get_db)):
+def check_duplicates(body: DupCheck, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     ui = normalize_unit(body.unit) if body.unit else None
-    return [m.model_dump() for m in pb.find_matches(db, body.name, body.sku, ui.code if ui else None, body.exclude_id)]
+    return [m.model_dump() for m in pb.find_matches(db, body.name, user.id, body.sku, ui.code if ui else None, body.exclude_id)]
 
 
 @router.post("", status_code=201, summary="Create a price-book item")
-def create_item(body: ItemIn, db: Session = Depends(get_db)):
-    item = pb.create_item(db, body.to_data(), "created manually")
+def create_item(body: ItemIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    item = pb.create_item(db, body.to_data(), user.id, "created manually")
     db.commit()
     return item_out(item, True)
 
 
 @router.get("/export", summary="Export the price book (csv | xlsx | json | pdf)")
-def export_items(format: str = Query("csv", pattern="^(csv|xlsx|json|pdf)$"), category: str | None = None, db: Session = Depends(get_db)):
-    query = db.query(PriceBookItem)
+def export_items(format: str = Query("csv", pattern="^(csv|xlsx|json|pdf)$"), category: str | None = None, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    query = db.query(PriceBookItem).filter(PriceBookItem.owner_id == user.id)
     if category and category.lower() != "all":
         query = query.filter(PriceBookItem.category == category)
     items = query.order_by(PriceBookItem.category.desc(), PriceBookItem.name.asc()).all()
@@ -157,18 +166,14 @@ def export_items(format: str = Query("csv", pattern="^(csv|xlsx|json|pdf)$"), ca
 
 
 @router.get("/{item_id}", summary="Get one item with its price history")
-def get_item(item_id: str, db: Session = Depends(get_db)):
-    item = db.get(PriceBookItem, item_id)
-    if item is None:
-        raise HTTPException(404, "Item not found")
+def get_item(item_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    item = _own_item(db, item_id, user)
     return item_out(item, True)
 
 
 @router.patch("/{item_id}", summary="Update an item (rate changes are kept in price history)")
-def update_item(item_id: str, body: ItemIn, db: Session = Depends(get_db)):
-    item = db.get(PriceBookItem, item_id)
-    if item is None:
-        raise HTTPException(404, "Item not found")
+def update_item(item_id: str, body: ItemIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    item = _own_item(db, item_id, user)
     data = body.to_data()
     data.source_document_id = item.source_document_id
     pb.update_item(db, item, data, "edited")
@@ -178,10 +183,8 @@ def update_item(item_id: str, body: ItemIn, db: Session = Depends(get_db)):
 
 
 @router.delete("/{item_id}", status_code=204, summary="Delete an item")
-def delete_item(item_id: str, db: Session = Depends(get_db)):
-    item = db.get(PriceBookItem, item_id)
-    if item is None:
-        raise HTTPException(404, "Item not found")
+def delete_item(item_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    item = _own_item(db, item_id, user)
     db.add(AuditEvent(entity_type="pricebook", entity_id=item.id, action="deleted", old_value={"name": item.name, "rate": item.rate}))
     db.delete(item)
     db.commit()
@@ -194,9 +197,9 @@ class BulkIds(BaseModel):
 
 
 @router.post("/bulk-delete", summary="Delete several items")
-def bulk_delete(body: BulkIds, db: Session = Depends(get_db)):
+def bulk_delete(body: BulkIds, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     n = 0
-    for i in db.query(PriceBookItem).filter(PriceBookItem.id.in_(body.ids)).all():
+    for i in db.query(PriceBookItem).filter(PriceBookItem.owner_id == user.id, PriceBookItem.id.in_(body.ids)).all():
         db.add(AuditEvent(entity_type="pricebook", entity_id=i.id, action="deleted", old_value={"name": i.name, "rate": i.rate}))
         db.delete(i)
         n += 1
@@ -205,11 +208,11 @@ def bulk_delete(body: BulkIds, db: Session = Depends(get_db)):
 
 
 @router.post("/bulk-category", summary="Set the category of several items")
-def bulk_category(body: BulkIds, db: Session = Depends(get_db)):
+def bulk_category(body: BulkIds, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     if not body.category:
         raise HTTPException(422, "category is required")
     n = 0
-    for i in db.query(PriceBookItem).filter(PriceBookItem.id.in_(body.ids)).all():
+    for i in db.query(PriceBookItem).filter(PriceBookItem.owner_id == user.id, PriceBookItem.id.in_(body.ids)).all():
         i.category = body.category.strip()[:40]
         n += 1
     db.commit()
@@ -222,9 +225,9 @@ class StageBody(BaseModel):
 
 
 @router.post("/stage", summary="Prepare extracted line items for the price book (with duplicate matches)")
-def stage_from_document(body: StageBody, db: Session = Depends(get_db)):
+def stage_from_document(body: StageBody, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     doc = db.get(Document, body.document_id)
-    if doc is None or not doc.extraction:
+    if doc is None or doc.owner_id != user.id or not doc.extraction:
         raise HTTPException(404, "Document or extraction not found")
     ex = ExtractionResult.model_validate(doc.extraction)
     vendor = ex.header.get("vendor_name").value if ex.header.get("vendor_name") else None
@@ -235,11 +238,11 @@ def stage_from_document(body: StageBody, db: Session = Depends(get_db)):
         if ex.currency.status == "needs_review" or ex.currency.ambiguous:
             warnings.append(f"Currency {ex.currency.code or '?'} is unconfirmed")
         datas.append((data, warnings, li.id))
-    return [s.model_dump() for s in pb.stage(db, datas)]
+    return [s.model_dump() for s in pb.stage(db, datas, user.id)]
 
 
 @router.post("/import", summary="Bulk import from CSV/XLSX (returns staged rows for review)")
-def import_file(file: UploadFile = File(...), db: Session = Depends(get_db)):
+def import_file(file: UploadFile = File(...), db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     data = file.file.read(10 * 1024 * 1024 + 1)
     if len(data) > 10 * 1024 * 1024:
         raise HTTPException(413, "Import file too large (10 MB max)")
@@ -249,7 +252,7 @@ def import_file(file: UploadFile = File(...), db: Session = Depends(get_db)):
         raise HTTPException(422, str(e)) from e
     if not datas:
         raise HTTPException(422, "No rows found")
-    return [s.model_dump() for s in pb.stage(db, datas)]
+    return [s.model_dump() for s in pb.stage(db, datas, user.id)]
 
 
 class CommitBody(BaseModel):
@@ -257,5 +260,5 @@ class CommitBody(BaseModel):
 
 
 @router.post("/commit", summary="Apply reviewed staging decisions (create / update / skip)")
-def commit(body: CommitBody, db: Session = Depends(get_db)):
-    return pb.commit(db, body.decisions)
+def commit(body: CommitBody, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    return pb.commit(db, body.decisions, user.id)

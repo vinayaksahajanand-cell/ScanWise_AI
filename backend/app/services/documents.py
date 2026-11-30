@@ -116,7 +116,7 @@ def _ext(mime: str) -> str:
 
 
 def create_documents(db: Session, files: list[IncomingFile], mode: str, source: str, pages_meta: list[dict] | None,
-                     llm_mode: str | None) -> list[Document]:
+                     llm_mode: str | None, owner_id: str) -> list[Document]:
     storage = get_storage()
     s = get_settings()
     batch_id = uuid.uuid4().hex if len(files) > 1 else None
@@ -128,7 +128,7 @@ def create_documents(db: Session, files: list[IncomingFile], mode: str, source: 
             raise IntakeError(f"Document would have {total_pages} pages (limit {s.max_pages_per_document})")
         first = files[group[0]]
         doc = Document(
-            filename=first.filename if len(group) == 1 else f"{safe_name(first.filename)} (+{len(group) - 1} more)",
+            owner_id=owner_id, filename=first.filename if len(group) == 1 else f"{safe_name(first.filename)} (+{len(group) - 1} more)",
             source=source, mime_type=first.mime, batch_id=batch_id, status="queued",
             file_hash=first.sha256 if len(group) == 1 else None, page_count=total_pages,
             options={"llm_mode": llm_mode} if llm_mode else {},

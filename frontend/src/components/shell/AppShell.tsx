@@ -13,6 +13,9 @@ import {
   Sun,
   Table2,
   ContactRound,
+  LogOut,
+  UserRound,
+  Users,
   X,
 } from "lucide-react";
 import Link from "next/link";
@@ -20,7 +23,8 @@ import { usePathname } from "next/navigation";
 import * as React from "react";
 
 import { Api } from "@/lib/api";
-import type { SystemInfo } from "@/lib/types";
+import { AuthGate, AuthProvider, useAuth } from "@/lib/auth";
+import type { AuthUser, SystemInfo } from "@/lib/types";
 import { cn, UNIT_SHORT } from "@/lib/utils";
 
 import { Tip } from "../ui/overlays";
@@ -35,6 +39,8 @@ const NAV = [
   { href: "/clients", label: "Scan Business Card", icon: ContactRound },
   { href: "/settings", label: "Settings", icon: Settings },
 ];
+
+const ADMIN_NAV = { href: "/admin/users", label: "Users", icon: Users };
 
 type Theme = "light" | "dark" | "system";
 
@@ -111,6 +117,35 @@ function ThemeSwitcher({ theme, setTheme }: { theme: Theme; setTheme: (t: Theme)
   );
 }
 
+function initials(u: AuthUser) {
+  const parts = u.name.trim().split(/\s+/);
+  return ((parts[0]?.[0] ?? "") + (parts.length > 1 ? parts[parts.length - 1][0] : "")).toUpperCase() || "?";
+}
+
+function UserCard({ user, onSignOut }: { user: AuthUser; onSignOut: () => void }) {
+  return (
+    <div className="flex items-center gap-2 rounded-xl border border-border bg-surface-2 p-2">
+      <Link href="/account" className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg p-0.5 transition hover:bg-surface-3" aria-label="Your account">
+        <span className="grid size-8 shrink-0 place-items-center rounded-full bg-accent-soft text-[12px] font-semibold text-accent">{initials(user)}</span>
+        <span className="min-w-0 leading-tight">
+          <span className="block truncate text-[13px] font-medium text-fg">{user.name}</span>
+          <span className="block truncate text-[11.5px] text-muted">{user.role === "admin" ? "Administrator" : user.email}</span>
+        </span>
+      </Link>
+      <Tip content="Sign out">
+        <button
+          type="button"
+          onClick={onSignOut}
+          aria-label="Sign out"
+          className="grid size-8 shrink-0 place-items-center rounded-lg text-muted transition hover:bg-surface-3 hover:text-bad"
+        >
+          <LogOut className="size-4" />
+        </button>
+      </Tip>
+    </div>
+  );
+}
+
 function EngineStatus({ info }: { info: SystemInfo | null }) {
   if (!info) return <div className="h-14 animate-pulse rounded-xl bg-surface-3" />;
   const ocrOk = info.ocr.engines.some((e) => e.name === info.ocr.engine && e.available);
@@ -135,8 +170,19 @@ function EngineStatus({ info }: { info: SystemInfo | null }) {
   );
 }
 
+/** Everything signed-out visitors can't see; wraps the app in the session provider and the route guard. */
 export function AppShell({ children }: { children: React.ReactNode }) {
+  return (
+    <AuthProvider>
+      <AuthGate shell={(c) => <Shell>{c}</Shell>}>{children}</AuthGate>
+    </AuthProvider>
+  );
+}
+
+function Shell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const { user, signOut } = useAuth();
+  const nav = user?.role === "admin" ? [...NAV, ADMIN_NAV] : NAV;
   const [theme, setTheme] = useTheme();
   const [drawer, setDrawer] = React.useState(false);
   const [info, setInfo] = React.useState<SystemInfo | null>(null);
@@ -159,7 +205,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <Link href="/" className="mb-3" aria-label="ScanWise home">
             <Logo className="size-9" />
           </Link>
-          {NAV.map((n) => (
+          {nav.map((n) => (
             <Tip key={n.href} content={n.label} side="right">
               <Link
                 href={n.href}
@@ -170,7 +216,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </Link>
             </Tip>
           ))}
-          <div className="mt-auto">
+          <div className="mt-auto flex flex-col items-center gap-1">
+            {user ? (
+              <Tip content={`${user.name} · Account`} side="right">
+                <Link href="/account" aria-label="Your account" className={cn("grid size-10 place-items-center rounded-xl transition-colors", isActive("/account") ? "bg-accent-soft text-accent" : "text-muted hover:bg-surface-3 hover:text-fg")}>
+                  <UserRound className="size-[19px]" />
+                </Link>
+              </Tip>
+            ) : null}
             <Tip content={`Theme: ${theme}`} side="right">
               <button
                 type="button"
@@ -201,7 +254,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <ScanLine className="size-4" /> New scan
         </Link>
         <nav className="flex flex-1 flex-col gap-0.5">
-          {NAV.map((n) => (
+          {nav.map((n) => (
             <Link
               key={n.href}
               href={n.href}
@@ -216,6 +269,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           ))}
         </nav>
         <div className="space-y-3">
+          {user ? <UserCard user={user} onSignOut={signOut} /> : null}
           <EngineStatus info={info} />
           <ThemeSwitcher theme={theme} setTheme={setTheme} />
         </div>
@@ -245,12 +299,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <X className="size-5" />
               </button>
             </div>
-            {NAV.map((n) => (
+            {nav.map((n) => (
               <Link key={n.href} href={n.href} className={cn("flex h-11 items-center gap-3 rounded-xl px-3 text-[15px] font-medium", isActive(n.href) ? "bg-accent-soft text-accent" : "text-fg-2")}>
                 <n.icon className="size-5" /> {n.label}
               </Link>
             ))}
             <div className="mt-auto space-y-3">
+              {user ? <UserCard user={user} onSignOut={signOut} /> : null}
               <EngineStatus info={info} />
               <ThemeSwitcher theme={theme} setTheme={setTheme} />
             </div>

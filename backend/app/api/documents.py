@@ -13,10 +13,12 @@ from sqlalchemy.orm import Session, defer, selectinload
 
 from app import exports
 from app.config import get_settings
+from app.auth.deps import get_current_user
 from app.db import get_db
-from app.models import AuditEvent, Document, Page, iso_utc
+from app.models import AuditEvent, Document, Page, User, iso_utc
 from app.pipeline.imaging import encode_jpeg, load_image_bytes
 from app.services import documents as svc
+from app.services import redact
 from app.services.jobs import get_runner
 from app.services.storage import get_storage
 
@@ -24,9 +26,10 @@ router = APIRouter(prefix="/api/documents", tags=["documents"])
 CACHE = {"Cache-Control": "private, max-age=86400"}
 
 
-def _get_doc(db: Session, doc_id: str) -> Document:
+def _get_doc(db: Session, doc_id: str, user: User) -> Document:
+    """The caller's own document, or 404 (never 403: don't reveal that someone else's id exists)."""
     doc = db.get(Document, doc_id)
-    if doc is None:
+    if doc is None or doc.owner_id != user.id:
         raise HTTPException(404, "Document not found")
     return doc
 
@@ -38,8 +41,14 @@ def _editable(doc: Document) -> None:
         raise HTTPException(409, "Document has no extraction to edit")
 
 
-def _ex_response(doc: Document, ex) -> dict:
-    return {"document": svc.doc_summary(doc), "extraction": json.loads(ex.model_dump_json())}
+def _out(d: dict, user: User) -> dict:
+    """Members don't get to see which AI provider/model read the document."""
+    return d if redact.is_admin(user) else redact.document(d)
+
+
+def _ex_response(doc: Document, ex, user: User) -> dict:
+    return {"document": _out(svc.doc_summary(doc), user),
+            "extraction": redact.extraction_dict(json.loads(ex.model_dump_json())) if not redact.is_admin(user) else json.loads(ex.model_dump_json())}
 
 
 @router.post("", status_code=201, summary="Upload images/PDFs (single multi-page document or batch)")
@@ -49,7 +58,7 @@ def upload_documents(
     source: str = Form("upload", pattern="^(upload|camera)$"),
     pages_meta: str | None = Form(None, description='JSON list aligned with files: [{"corners": [[x,y]×4] (0..1), "rotation": 0}]'),
     llm_mode: str | None = Form(None, pattern="^(always|fallback|off)$"),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db), user: User = Depends(get_current_user),
 ):
     s = get_settings()
     if not files:
@@ -78,28 +87,29 @@ def upload_documents(
     if mode == "auto":
         mode = "single" if (source == "camera" or len(incoming) == 1) else "batch"
     try:
-        docs = svc.create_documents(db, incoming, mode, source, meta, llm_mode)
+        docs = svc.create_documents(db, incoming, mode, source, meta, llm_mode, user.id)
     except svc.IntakeError as e:
         raise HTTPException(422, str(e)) from e
     duplicates = {}
     for d in docs:
         if d.file_hash:
-            prev = db.query(Document.id, Document.filename).filter(Document.file_hash == d.file_hash, Document.id != d.id).first()
+            prev = db.query(Document.id, Document.filename).filter(Document.owner_id == user.id, Document.file_hash == d.file_hash, Document.id != d.id).first()
             if prev:
                 duplicates[d.id] = {"id": prev.id, "filename": prev.filename}
     runner = get_runner()
     for d in docs:
         runner.submit(d.id)
-    return {"documents": [svc.doc_summary(d) for d in docs], "duplicates": duplicates}
+    return {"documents": [_out(svc.doc_summary(d), user) for d in docs], "duplicates": duplicates}
 
 
 @router.get("", summary="List documents")
 def list_documents(status: str | None = None, q: str | None = None, limit: int = Query(50, le=200), offset: int = 0,
-                   db: Session = Depends(get_db)):
+                   db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     query = db.query(Document).options(
         defer(Document.extraction), defer(Document.extraction_original), defer(Document.pipeline_log),
         selectinload(Document.pages).load_only(Page.id, Page.page_no, Page.thumb_path, Page.image_path, Page.document_id),
     )
+    query = query.filter(Document.owner_id == user.id)
     if status:
         query = query.filter(Document.status.in_(status.split(",")))
     if q:
@@ -107,23 +117,24 @@ def list_documents(status: str | None = None, q: str | None = None, limit: int =
         query = query.filter(or_(Document.filename.ilike(like), Document.vendor_name.ilike(like), Document.document_number.ilike(like)))
     total = query.count()
     docs = query.order_by(Document.created_at.desc()).offset(offset).limit(limit).all()
-    return {"total": total, "items": [svc.doc_summary(d) for d in docs]}
+    return {"total": total, "items": [_out(svc.doc_summary(d), user) for d in docs]}
 
 
 @router.get("/{doc_id}", summary="Document detail with extraction and pipeline log")
-def get_document(doc_id: str, db: Session = Depends(get_db)):
-    return svc.doc_detail(_get_doc(db, doc_id))
+def get_document(doc_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    return _out(svc.doc_detail(_get_doc(db, doc_id, user)), user)
 
 
 @router.get("/{doc_id}/status", summary="Lightweight processing status (for polling)")
-def get_status(doc_id: str, db: Session = Depends(get_db)):
-    d = db.query(Document.id, Document.status, Document.progress, Document.progress_message, Document.error).filter(Document.id == doc_id).first()
+def get_status(doc_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    d = db.query(Document.id, Document.status, Document.progress, Document.progress_message, Document.error).filter(Document.id == doc_id, Document.owner_id == user.id).first()
     if d is None:
         raise HTTPException(404, "Document not found")
-    return {"id": d.id, "status": d.status, "progress": d.progress, "progress_message": d.progress_message, "error": d.error}
+    return _out({"id": d.id, "status": d.status, "progress": d.progress, "progress_message": d.progress_message, "error": d.error}, user)
 
 
-def _page(db: Session, doc_id: str, page_no: int) -> Page:
+def _page(db: Session, doc_id: str, page_no: int, user: User) -> Page:
+    _get_doc(db, doc_id, user)
     p = db.query(Page).filter(Page.document_id == doc_id, Page.page_no == page_no).first()
     if p is None:
         raise HTTPException(404, "Page not found")
@@ -131,8 +142,8 @@ def _page(db: Session, doc_id: str, page_no: int) -> Page:
 
 
 @router.get("/{doc_id}/pages/{page_no}/image", summary="Page image (processed | original | thumb)")
-def page_image(doc_id: str, page_no: int, variant: str = Query("processed", pattern="^(processed|original|thumb)$"), db: Session = Depends(get_db)):
-    p = _page(db, doc_id, page_no)
+def page_image(doc_id: str, page_no: int, variant: str = Query("processed", pattern="^(processed|original|thumb)$"), db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    p = _page(db, doc_id, page_no, user)
     st = get_storage()
     if variant == "thumb" and p.thumb_path and st.exists(p.thumb_path):
         return FileResponse(st.path(p.thumb_path), media_type="image/jpeg", headers=CACHE)
@@ -153,14 +164,14 @@ def page_image(doc_id: str, page_no: int, variant: str = Query("processed", patt
 
 
 @router.get("/{doc_id}/pages/{page_no}/tokens", summary="OCR tokens with normalised boxes for a page")
-def page_tokens(doc_id: str, page_no: int, db: Session = Depends(get_db)):
-    p = _page(db, doc_id, page_no)
+def page_tokens(doc_id: str, page_no: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    p = _page(db, doc_id, page_no, user)
     return {"page_no": p.page_no, "width": p.width, "height": p.height, "text_source": p.text_source, "tokens": p.tokens or []}
 
 
 @router.get("/{doc_id}/source", summary="Download the original uploaded file (first file)")
-def source_file(doc_id: str, db: Session = Depends(get_db)):
-    doc = _get_doc(db, doc_id)
+def source_file(doc_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    doc = _get_doc(db, doc_id, user)
     if not doc.pages:
         raise HTTPException(404, "No source file")
     path = get_storage().path(doc.pages[0].source_file)
@@ -168,14 +179,14 @@ def source_file(doc_id: str, db: Session = Depends(get_db)):
 
 
 @router.patch("/{doc_id}/extraction", summary="Correct or verify fields (re-validates automatically)")
-def patch_extraction(doc_id: str, body: svc.ExtractionPatch, db: Session = Depends(get_db)):
-    doc = _get_doc(db, doc_id)
+def patch_extraction(doc_id: str, body: svc.ExtractionPatch, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    doc = _get_doc(db, doc_id, user)
     _editable(doc)
     try:
         ex = svc.apply_patch(db, doc, body)
     except svc.PatchError as e:
         raise HTTPException(422, str(e)) from e
-    return _ex_response(doc, ex)
+    return _ex_response(doc, ex, user)
 
 
 class AddLine(BaseModel):
@@ -183,48 +194,48 @@ class AddLine(BaseModel):
 
 
 @router.post("/{doc_id}/line-items", summary="Add an empty line item")
-def add_line(doc_id: str, body: AddLine, db: Session = Depends(get_db)):
-    doc = _get_doc(db, doc_id)
+def add_line(doc_id: str, body: AddLine, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    doc = _get_doc(db, doc_id, user)
     _editable(doc)
     ex, new_id = svc.add_line_item(db, doc, body.after_id)
-    return {**_ex_response(doc, ex), "new_id": new_id}
+    return {**_ex_response(doc, ex, user), "new_id": new_id}
 
 
 @router.delete("/{doc_id}/line-items/{item_id}", summary="Delete a line item (audited)")
-def delete_line(doc_id: str, item_id: str, db: Session = Depends(get_db)):
-    doc = _get_doc(db, doc_id)
+def delete_line(doc_id: str, item_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    doc = _get_doc(db, doc_id, user)
     _editable(doc)
     try:
         ex = svc.delete_line_item(db, doc, item_id)
     except svc.PatchError as e:
         raise HTTPException(404, str(e)) from e
-    return _ex_response(doc, ex)
+    return _ex_response(doc, ex, user)
 
 
 @router.post("/{doc_id}/taxes", summary="Add an empty tax line")
-def add_tax(doc_id: str, db: Session = Depends(get_db)):
-    doc = _get_doc(db, doc_id)
+def add_tax(doc_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    doc = _get_doc(db, doc_id, user)
     _editable(doc)
     ex, new_id = svc.add_tax_line(db, doc)
-    return {**_ex_response(doc, ex), "new_id": new_id}
+    return {**_ex_response(doc, ex, user), "new_id": new_id}
 
 
 @router.delete("/{doc_id}/taxes/{tax_id}", summary="Delete a tax line (audited)")
-def delete_tax(doc_id: str, tax_id: str, db: Session = Depends(get_db)):
-    doc = _get_doc(db, doc_id)
+def delete_tax(doc_id: str, tax_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    doc = _get_doc(db, doc_id, user)
     _editable(doc)
     try:
         ex = svc.delete_tax_line(db, doc, tax_id)
     except svc.PatchError as e:
         raise HTTPException(404, str(e)) from e
-    return _ex_response(doc, ex)
+    return _ex_response(doc, ex, user)
 
 
 @router.post("/{doc_id}/recalculate", summary="Re-run the Decimal validation engine")
-def recalculate(doc_id: str, db: Session = Depends(get_db)):
-    doc = _get_doc(db, doc_id)
+def recalculate(doc_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    doc = _get_doc(db, doc_id, user)
     _editable(doc)
-    return _ex_response(doc, svc.recalculate(db, doc))
+    return _ex_response(doc, svc.recalculate(db, doc), user)
 
 
 class ApproveBody(BaseModel):
@@ -232,14 +243,14 @@ class ApproveBody(BaseModel):
 
 
 @router.post("/{doc_id}/approve", summary="Approve the extraction (409 lists blocking issues unless acknowledged)")
-def approve(doc_id: str, body: ApproveBody, db: Session = Depends(get_db)):
-    doc = _get_doc(db, doc_id)
+def approve(doc_id: str, body: ApproveBody, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    doc = _get_doc(db, doc_id, user)
     _editable(doc)
     try:
         ex = svc.approve(db, doc, body.acknowledge)
     except svc.ApprovalBlocked as e:
         raise HTTPException(409, {"message": "Review required before approval", "reasons": e.reasons}) from e
-    return _ex_response(doc, ex)
+    return _ex_response(doc, ex, user)
 
 
 class ReprocessBody(BaseModel):
@@ -247,20 +258,20 @@ class ReprocessBody(BaseModel):
 
 
 @router.post("/{doc_id}/reprocess", summary="Discard the extraction and process again")
-def reprocess(doc_id: str, body: ReprocessBody, db: Session = Depends(get_db)):
-    doc = _get_doc(db, doc_id)
+def reprocess(doc_id: str, body: ReprocessBody, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    doc = _get_doc(db, doc_id, user)
     if doc.status in ("queued", "processing"):
         raise HTTPException(409, "Already processing")
     if body.llm_mode not in (None, "always", "fallback", "off"):
         raise HTTPException(422, "Invalid llm_mode")
     svc.reset_for_reprocess(db, doc, body.llm_mode)
     get_runner().submit(doc.id)
-    return svc.doc_summary(doc)
+    return _out(svc.doc_summary(doc), user)
 
 
 @router.delete("/{doc_id}", status_code=204, summary="Delete a document and its files")
-def delete_document(doc_id: str, db: Session = Depends(get_db)):
-    doc = _get_doc(db, doc_id)
+def delete_document(doc_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    doc = _get_doc(db, doc_id, user)
     if doc.status == "processing":
         raise HTTPException(409, "Wait until processing finishes")
     db.add(AuditEvent(entity_type="document", entity_id=doc.id, action="deleted", detail=doc.filename))
@@ -271,26 +282,32 @@ def delete_document(doc_id: str, db: Session = Depends(get_db)):
 
 
 @router.get("/{doc_id}/audit", summary="Audit trail for a document")
-def audit(doc_id: str, db: Session = Depends(get_db)):
+def audit(doc_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    _get_doc(db, doc_id, user)
     rows = db.query(AuditEvent).filter(AuditEvent.entity_id == doc_id).order_by(AuditEvent.created_at.asc()).all()
+    admin = redact.is_admin(user)
     return [{"action": r.action, "field_path": r.field_path, "old_value": r.old_value, "new_value": r.new_value,
-             "detail": r.detail, "created_at": iso_utc(r.created_at)} for r in rows]
+             "detail": r.detail if admin else redact.audit_detail(r.detail), "created_at": iso_utc(r.created_at)} for r in rows]
 
 
 @router.get("/{doc_id}/export", summary="Export a document (json | csv | xlsx | pdf)")
-def export_document(doc_id: str, format: str = Query("json", pattern="^(json|csv|xlsx|pdf)$"), db: Session = Depends(get_db)):
-    doc = _get_doc(db, doc_id)
+def export_document(doc_id: str, format: str = Query("json", pattern="^(json|csv|xlsx|pdf)$"), db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    doc = _get_doc(db, doc_id, user)
     if not doc.extraction:
         raise HTTPException(409, "Nothing to export yet")
     ex = svc.load_extraction(doc)
-    meta = svc.doc_summary(doc)
+    meta = _out(svc.doc_summary(doc), user)
+    original = doc.extraction_original
+    if not redact.is_admin(user):  # exports must not leak the provider either
+        ex = redact.extraction_model(ex)
+        original = redact.extraction_dict(original)
     stem = (doc.document_number or doc.filename.rsplit(".", 1)[0] or doc.id)
     stem = "".join(c if c.isalnum() or c in "-_" else "_" for c in stem)[:60] or doc.id
     if format == "json":
         rows = db.query(AuditEvent).filter(AuditEvent.entity_id == doc_id).order_by(AuditEvent.created_at.asc()).all()
         audit_rows = [{"action": r.action, "field_path": r.field_path, "old_value": r.old_value, "new_value": r.new_value,
                        "created_at": iso_utc(r.created_at)} for r in rows]
-        data, media = exports.document_json(meta, ex, doc.extraction_original, audit_rows), "application/json"
+        data, media = exports.document_json(meta, ex, original, audit_rows), "application/json"
     elif format == "csv":
         data, media = exports.document_csv(ex), "text/csv; charset=utf-8"
     elif format == "xlsx":
