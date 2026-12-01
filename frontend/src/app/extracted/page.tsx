@@ -99,7 +99,7 @@ export default function ExtractedPage() {
           <EmptyState icon={<Table2 className="size-5" />} title="No line items" description="Items appear here once documents have been processed." />
         ) : (
           <div className="scrollbar-thin overflow-x-auto">
-            <table className="w-full min-w-[980px] text-[13px]">
+            <table className="w-full min-w-[1900px] text-[13px]">
               <thead>
                 <tr className="border-b border-border bg-surface-2 text-left text-[11px] font-semibold uppercase tracking-wider text-muted">
                   <th className="px-4 py-2.5">Item</th>
@@ -107,8 +107,17 @@ export default function ExtractedPage() {
                   <th className="px-3 py-2.5 text-right">Qty</th>
                   <th className="px-3 py-2.5">Unit</th>
                   <th className="px-3 py-2.5 text-right">Rate</th>
+                  <th className="px-3 py-2.5 text-right">Gross</th>
+                  <th className="px-3 py-2.5 text-right">Discount</th>
+                  <th className="px-3 py-2.5 text-right">Net</th>
                   <th className="px-3 py-2.5 text-right">Tax</th>
+                  <th className="px-3 py-2.5 text-right">Tax amount</th>
+                  <th className="px-3 py-2.5 text-right">CGST</th>
+                  <th className="px-3 py-2.5 text-right">SGST</th>
+                  <th className="px-3 py-2.5 text-right">IGST</th>
                   <th className="px-3 py-2.5 text-right">Amount</th>
+                  <th className="px-3 py-2.5 text-right">Total</th>
+                  <th className="px-3 py-2.5">Document taxes</th>
                   <th className="px-3 py-2.5">Category</th>
                   <th className="px-4 py-2.5">Status</th>
                 </tr>
@@ -129,8 +138,40 @@ export default function ExtractedPage() {
                     <td className="px-3 py-2.5 text-right tabular">{formatNumber(r.quantity)}</td>
                     <td className="px-3 py-2.5 text-muted">{unitShort(r.unit, r.unit) || "—"}</td>
                     <td className="px-3 py-2.5 text-right tabular">{formatMoney(r.rate, r.currency)}</td>
+                    <td className="px-3 py-2.5 text-right tabular text-muted">{r.gross_value ? formatMoney(r.gross_value, r.currency) : "—"}</td>
+                    <td className="px-3 py-2.5 text-right tabular text-muted">{r.discount ? formatMoney(r.discount, r.currency) : "—"}</td>
+                    <td className="px-3 py-2.5 text-right tabular text-muted">{r.net_value ? formatMoney(r.net_value, r.currency) : "—"}</td>
                     <td className="px-3 py-2.5 text-right tabular text-muted">{r.tax_rate ? `${r.tax_rate}%` : "—"}</td>
+                    <td className="px-3 py-2.5 text-right tabular text-muted">{r.tax_amount ? formatMoney(r.tax_amount, r.currency) : "—"}</td>
+                    {([["cgst", r.cgst_rate, r.cgst_amount], ["sgst", r.sgst_rate, r.sgst_amount], ["igst", r.igst_rate, r.igst_amount]] as const).map(([k, rate, amt]) => (
+                      <td key={k} className="px-3 py-2.5 text-right tabular text-muted">
+                        {amt || rate ? (
+                          <>
+                            {amt ? formatMoney(amt, r.currency) : ""}
+                            {rate ? <div className="text-[11px] text-faint">{rate}%</div> : null}
+                          </>
+                        ) : (
+                          "—"
+                        )}
+                      </td>
+                    ))}
                     <td className="px-3 py-2.5 text-right font-medium tabular">{formatMoney(r.amount, r.currency)}</td>
+                    <td className="px-3 py-2.5 text-right font-medium tabular">{r.line_total ? formatMoney(r.line_total, r.currency) : "—"}</td>
+                    <td className="px-3 py-2.5">
+                      {r.taxes?.length ? (
+                        <div className="flex flex-wrap gap-1">
+                          {r.taxes.map((t, i) => (
+                            <Badge key={i} tone="muted">
+                              {t.label || t.type || "Tax"}
+                              {t.rate ? ` ${t.rate}%` : ""}
+                              {t.amount ? ` · ${formatMoney(t.amount, r.currency)}` : ""}
+                            </Badge>
+                          ))}
+                        </div>
+                      ) : (
+                        "—"
+                      )}
+                    </td>
                     <td className="px-3 py-2.5">{r.category ? <Badge tone={r.category === "Services" ? "info" : r.category === "Materials" ? "violet" : "muted"}>{r.category}</Badge> : "—"}</td>
                     <td className="px-4 py-2.5">
                       <span className="flex items-center gap-1.5 text-[12px] text-muted">

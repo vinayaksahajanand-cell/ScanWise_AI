@@ -54,9 +54,17 @@ export const LINE_KEYS = [
   "quantity",
   "unit",
   "rate",
+  "gross_value",
   "discount",
+  "net_value",
   "tax_rate",
   "tax_amount",
+  "cgst_rate",
+  "cgst_amount",
+  "sgst_rate",
+  "sgst_amount",
+  "igst_rate",
+  "igst_amount",
   "amount",
   "line_total",
   "category",
@@ -351,10 +359,24 @@ export interface ExtractedRow {
   quantity: string | null;
   unit: string | null;
   rate: string | null;
+  gross_value: string | null;
+  discount: string | null;
+  net_value: string | null;
   tax_rate: string | null;
+  tax_amount: string | null;
+  cgst_rate: string | null;
+  cgst_amount: string | null;
+  sgst_rate: string | null;
+  sgst_amount: string | null;
+  igst_rate: string | null;
+  igst_amount: string | null;
   amount: string | null;
+  line_total: string | null;
   category: string | null;
   status: FieldStatus;
+  /** Document-level tax breakdown (CGST, SGST, IGST, VAT, ...). */
+  taxes: { label: string | null; type: string | null; rate: string | null; base: string | null; amount: string | null }[];
+  taxes_text: string;
 }
 
 // ---------------------------------------------------------------------------

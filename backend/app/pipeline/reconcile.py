@@ -40,7 +40,9 @@ from .rules import new_id
 
 KIND_FOR_LINE = {
     "name": "text", "description": "text", "sku": "code", "quantity": "number", "unit": "unit", "rate": "money",
-    "discount": "money", "tax_rate": "percent", "tax_amount": "money", "amount": "money", "line_total": "money",
+    "gross_value": "money", "discount": "money", "net_value": "money", "tax_rate": "percent", "tax_amount": "money",
+    "cgst_rate": "percent", "cgst_amount": "money", "sgst_rate": "percent", "sgst_amount": "money",
+    "igst_rate": "percent", "igst_amount": "money", "amount": "money", "line_total": "money",
 }
 
 
@@ -294,6 +296,14 @@ def merge_field(v: ExtractedField, r: ExtractedField, label: str = "Layout analy
     return v
 
 
+_QTY_PREFIX = re.compile(r"^\s*\d+(?:[.,]\d+)?\s*[x×*]\s+", re.I)  # "1 x Tender Coconut Water"
+
+
+def _name_words(s: str) -> str:
+    """Lower-case words of an item name, without a leading '2 x' quantity prefix (layout rows keep it, the vision model drops it)."""
+    return " ".join(re.sub(r"[^0-9a-z]+", " ", _QTY_PREFIX.sub("", s).lower()).split())
+
+
 def _item_sim(v: LineItem, r: LineItem) -> float:
     s = 0.0
     for key, w in (("amount", 3.0), ("rate", 2.0), ("quantity", 1.0)):
@@ -301,7 +311,7 @@ def _item_sim(v: LineItem, r: LineItem) -> float:
         if a.present and b.present and _same(a, b):
             s += w
     if v.name.present and r.name.present:
-        s += 3.0 * fuzz.token_set_ratio(norm_text(v.name.value or ""), norm_text(r.name.value or "")) / 100
+        s += 3.0 * fuzz.token_set_ratio(_name_words(v.name.value or ""), _name_words(r.name.value or "")) / 100
     return s
 
 

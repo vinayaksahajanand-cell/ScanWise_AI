@@ -31,10 +31,12 @@ SUMMARY_LABELS = {
 }
 ITEM_COLUMNS = [
     ("#", None), ("Item", "name"), ("Description", "description"), ("SKU", "sku"), ("Qty", "quantity"),
-    ("Unit", "unit"), ("Rate", "rate"), ("Discount", "discount"), ("Tax %", "tax_rate"), ("Tax amount", "tax_amount"),
+    ("Unit", "unit"), ("Rate", "rate"), ("Gross value", "gross_value"), ("Discount", "discount"), ("Net value", "net_value"),
+    ("Tax %", "tax_rate"), ("Tax amount", "tax_amount"), ("CGST %", "cgst_rate"), ("CGST amount", "cgst_amount"),
+    ("SGST %", "sgst_rate"), ("SGST amount", "sgst_amount"), ("IGST %", "igst_rate"), ("IGST amount", "igst_amount"),
     ("Amount", "amount"), ("Line total", "line_total"), ("Category", "category"),
 ]
-MONEY_KEYS = {"rate", "discount", "tax_amount", "amount", "line_total"}
+MONEY_KEYS = {"rate", "gross_value", "discount", "net_value", "tax_amount", "cgst_amount", "sgst_amount", "igst_amount", "amount", "line_total"}
 DATE_KEYS = {"document_date", "due_date"}
 
 
@@ -149,7 +151,8 @@ def document_xlsx(meta: dict, ex: ExtractionResult) -> bytes:
                  ["Difference", _d(ex.validation.difference)]]
     _xlsx_sheet(ws, ["Field", "Value"], rows)
     money_idx = {i for i, (_, k) in enumerate(ITEM_COLUMNS) if k in MONEY_KEYS}
-    _xlsx_sheet(wb.create_sheet("Line items"), ITEM_HEADERS, _item_rows(ex), money_idx | {4, 8})
+    _xlsx_sheet(wb.create_sheet("Line items"), ITEM_HEADERS, _item_rows(ex),
+                money_idx | {i for i, (_, k) in enumerate(ITEM_COLUMNS) if k in ("quantity", "tax_rate", "cgst_rate", "sgst_rate", "igst_rate")})
     tax_rows = [[t.label.value, t.tax_type, t.rate.value, _d(t.base.value), _d(t.amount.value),
                  ", ".join(t.applies_to or []) or "document", t.status] for t in ex.taxes]
     _xlsx_sheet(wb.create_sheet("Taxes"), ["Label", "Type", "Rate %", "Base", "Amount", "Applies to", "Status"], tax_rows, {3, 4})

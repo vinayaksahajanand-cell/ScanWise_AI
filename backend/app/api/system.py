@@ -121,6 +121,20 @@ def _line_rows(db: Session, owner_id: str, q: str | None, category: str | None, 
         cur = (ex.get("currency") or {}).get("code")
         if currency and cur != currency:
             continue
+        # Document-level tax breakdown (CGST, SGST, IGST, VAT, cess, ...) repeated on each of the document's items.
+        taxes = [
+            {"label": (t.get("label") or {}).get("value"), "type": t.get("tax_type"), "rate": (t.get("rate") or {}).get("value"),
+             "base": (t.get("base") or {}).get("value"), "amount": (t.get("amount") or {}).get("value")}
+            for t in ex.get("taxes", [])
+        ]
+        def _tax_text(t: dict) -> str:
+            name = t["label"] or t["type"] or "Tax"
+            rate = f"{t['rate']}%" if t["rate"] else None
+            if rate and rate in name:  # labels like "CGST 9%" already carry the rate
+                rate = None
+            return " ".join(p for p in (name, rate, t["amount"]) if p)
+
+        taxes_text = "; ".join(_tax_text(t) for t in taxes)
         for li in ex.get("line_items", []):
             def v(k: str):
                 return (li.get(k) or {}).get("value")
@@ -128,8 +142,12 @@ def _line_rows(db: Session, owner_id: str, q: str | None, category: str | None, 
             row = {
                 "document_id": d.id, "document_number": d.document_number, "vendor": d.vendor_name, "document_date": d.document_date,
                 "document_status": d.status, "currency": cur, "item_id": li.get("id"), "name": v("name"), "description": v("description"),
-                "sku": v("sku"), "quantity": v("quantity"), "unit": v("unit"), "rate": v("rate"), "tax_rate": v("tax_rate"),
+                "sku": v("sku"), "quantity": v("quantity"), "unit": v("unit"), "rate": v("rate"), "gross_value": v("gross_value"), "discount": v("discount"),
+                "net_value": v("net_value"), "tax_rate": v("tax_rate"), "tax_amount": v("tax_amount"),
+                "cgst_rate": v("cgst_rate"), "cgst_amount": v("cgst_amount"), "sgst_rate": v("sgst_rate"), "sgst_amount": v("sgst_amount"),
+                "igst_rate": v("igst_rate"), "igst_amount": v("igst_amount"), "line_total": v("line_total"),
                 "amount": v("amount"), "category": v("category"), "status": li.get("status"),
+                "taxes": taxes, "taxes_text": taxes_text,
             }
             if category and (row["category"] or "") != category:
                 continue
@@ -155,15 +173,19 @@ def line_items_export(format: str = Query("csv", pattern="^(csv|xlsx|json)$"), q
     import json
 
     rows = _line_rows(db, me.id, q, category, currency, status)
-    headers = ["Document", "Vendor", "Date", "Item", "Description", "SKU", "Qty", "Unit", "Rate", "Tax %", "Amount", "Currency", "Category", "Status"]
+    headers = ["Document", "Vendor", "Date", "Item", "Description", "SKU", "Qty", "Unit", "Rate", "Gross value", "Discount", "Net value",
+               "Tax %", "Tax amount", "CGST %", "CGST amount", "SGST %", "SGST amount", "IGST %", "IGST amount", "Amount", "Line total",
+               "Currency", "Category", "Status", "Document taxes"]
     table = [[r["document_number"], r["vendor"], exports.dmy(r["document_date"]), r["name"], r["description"], r["sku"], r["quantity"], r["unit"],
-              r["rate"], r["tax_rate"], r["amount"], r["currency"], r["category"], r["status"]] for r in rows]
+              r["rate"], r["gross_value"], r["discount"], r["net_value"], r["tax_rate"], r["tax_amount"], r["cgst_rate"], r["cgst_amount"],
+              r["sgst_rate"], r["sgst_amount"], r["igst_rate"], r["igst_amount"], r["amount"], r["line_total"], r["currency"], r["category"],
+              r["status"], r["taxes_text"]] for r in rows]
     if format == "json":
         return Response(json.dumps(rows, ensure_ascii=False, indent=2), media_type="application/json",
                         headers={"Content-Disposition": 'attachment; filename="line-items.json"'})
     if format == "csv":
         return Response(exports.rows_csv(headers, table), media_type="text/csv; charset=utf-8",
                         headers={"Content-Disposition": 'attachment; filename="line-items.csv"'})
-    return Response(exports.rows_xlsx("Line items", headers, table, {8, 10}),
+    return Response(exports.rows_xlsx("Line items", headers, table, {8, 9, 10, 11, 13, 15, 17, 19, 20, 21}),
                     media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     headers={"Content-Disposition": 'attachment; filename="line-items.xlsx"'})

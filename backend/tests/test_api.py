@@ -121,3 +121,9 @@ def test_settings_dashboard_and_line_items(client):
     rows = client.get("/api/line-items", params={"category": "Materials"}).json()["items"]
     assert all(r["category"] == "Materials" for r in rows)
     assert client.get("/api/line-items/export", params={"format": "xlsx"}).status_code == 200
+    allrows = client.get("/api/line-items").json()["items"]
+    assert allrows and all({"discount", "tax_amount", "taxes", "taxes_text"} <= r.keys() for r in allrows)
+    print("TAXED ROWS:", [(r["name"], r["tax_rate"], r["tax_amount"], r["taxes_text"]) for r in allrows if r["taxes"]][:3])
+    csv = client.get("/api/line-items/export", params={"format": "csv"})
+    assert csv.status_code == 200 and "Document taxes" in csv.text.splitlines()[0]
+    assert client.get("/api/line-items/export", params={"format": "json"}).status_code == 200

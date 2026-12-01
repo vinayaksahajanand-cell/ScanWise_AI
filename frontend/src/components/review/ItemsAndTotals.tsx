@@ -28,6 +28,21 @@ export interface EditProps {
   onFocus: (path: string) => void;
 }
 
+type ExtraCol = { key: LineKey; label: string; kind: "money" | "percent"; w: number };
+/** Columns of the printed item table that are only shown when the document actually has them. */
+const MID_COLS: ExtraCol[] = [
+  { key: "gross_value", label: "Gross", kind: "money", w: 92 },
+  { key: "discount", label: "Discount", kind: "money", w: 86 },
+  { key: "net_value", label: "Net", kind: "money", w: 92 },
+  { key: "cgst_rate", label: "CGST %", kind: "percent", w: 66 },
+  { key: "cgst_amount", label: "CGST", kind: "money", w: 86 },
+  { key: "sgst_rate", label: "SGST %", kind: "percent", w: 66 },
+  { key: "sgst_amount", label: "SGST", kind: "money", w: 86 },
+  { key: "igst_rate", label: "IGST %", kind: "percent", w: 66 },
+  { key: "igst_amount", label: "IGST", kind: "money", w: 86 },
+];
+const END_COLS: ExtraCol[] = [{ key: "line_total", label: "Total", kind: "money", w: 100 }];
+
 export function LineItemsTable({
   ex,
   edit,
@@ -54,6 +69,10 @@ export function LineItemsTable({
   const isPriceList = ex.document_type.value === "price_list";
   const catOptions = Array.from(new Set([...categories, ...items.map((i) => i.category.value).filter(Boolean) as string[]])).map((c) => ({ value: c, label: c }));
   const allSelected = items.length > 0 && items.every((i) => selectedIds.has(i.id));
+  const used = (c: ExtraCol) => !isPriceList && items.some((i) => i[c.key]?.value != null || i[c.key]?.status === "unreadable");
+  const midCols = MID_COLS.filter(used);
+  const endCols = END_COLS.filter(used);
+  const colCount = 9 + midCols.length + endCols.length;
   const cell = (li: LineItem, key: LineKey, opts: { align?: "left" | "right"; kind?: "money" | "number" | "percent" | "unit" | "text" } = {}) => {
     const path = `line_items.${li.id}.${key}`;
     return (
@@ -75,7 +94,7 @@ export function LineItemsTable({
   return (
     <div>
       <div className="scrollbar-thin overflow-x-auto">
-        <table className="w-full min-w-[740px] border-separate border-spacing-0 text-[13px]">
+        <table className="w-full border-separate border-spacing-0 text-[13px]" style={{ minWidth: 740 + [...midCols, ...endCols].reduce((s, c) => s + c.w, 0) }}>
           <thead>
             <tr className="text-left text-[11px] font-semibold uppercase tracking-wider text-muted">
               <th className="w-9 border-b border-border py-2 pl-3">
@@ -87,7 +106,13 @@ export function LineItemsTable({
               <th className="w-[66px] border-b border-border py-2 pl-2">Unit</th>
               <th className="w-[100px] border-b border-border py-2 pr-2 text-right">Rate</th>
               {!isPriceList ? <th className="w-[58px] border-b border-border py-2 pr-2 text-right">Tax %</th> : null}
+              {midCols.map((c) => (
+                <th key={c.key} style={{ width: c.w }} className="border-b border-border py-2 pr-2 text-right">{c.label}</th>
+              ))}
               {!isPriceList ? <th className="w-[110px] border-b border-border py-2 pr-2 text-right">Amount</th> : null}
+              {endCols.map((c) => (
+                <th key={c.key} style={{ width: c.w }} className="border-b border-border py-2 pr-2 text-right">{c.label}</th>
+              ))}
               <th className="w-[108px] border-b border-border py-2 pl-2">Category</th>
               <th className="w-9 border-b border-border py-2" />
             </tr>
@@ -125,6 +150,9 @@ export function LineItemsTable({
                     <td className="border-b border-border py-1.5">{cell(li, "unit", { kind: "unit" })}</td>
                     <td className="border-b border-border py-1.5">{cell(li, "rate", { align: "right", kind: "money" })}</td>
                     {!isPriceList ? <td className="border-b border-border py-1.5">{cell(li, "tax_rate", { align: "right", kind: "percent" })}</td> : null}
+                    {midCols.map((c) => (
+                      <td key={c.key} className="border-b border-border py-1.5">{cell(li, c.key, { align: "right", kind: c.kind })}</td>
+                    ))}
                     {!isPriceList ? (
                       <td className="border-b border-border py-1.5">
                         {cell(li, "amount", { align: "right", kind: "money" })}
@@ -137,6 +165,9 @@ export function LineItemsTable({
                         ) : null}
                       </td>
                     ) : null}
+                    {endCols.map((c) => (
+                      <td key={c.key} className="border-b border-border py-1.5">{cell(li, c.key, { align: "right", kind: c.kind })}</td>
+                    ))}
                     <td className="border-b border-border py-1.5">
                       <FieldInput path={`line_items.${li.id}.category`} field={li.category} kind="category" options={catOptions} onSave={edit.onSave} onFocus={edit.onFocus} saving={edit.saving.has(`line_items.${li.id}.category`)} />
                     </td>
@@ -165,7 +196,7 @@ export function LineItemsTable({
                   {li.issues.length && li.status !== "verified" ? (
                     <tr>
                       <td />
-                      <td colSpan={9} className="border-b border-border pb-2 pl-3">
+                      <td colSpan={colCount} className="border-b border-border pb-2 pl-3">
                         <div className="flex flex-wrap gap-x-4 gap-y-0.5 text-[11.5px] text-warn">
                           {li.issues.map((iss) => (
                             <span key={iss} className="flex items-center gap-1">

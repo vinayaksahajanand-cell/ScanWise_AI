@@ -12,7 +12,8 @@ from pydantic import BaseModel, Field
 
 from app.schemas.extraction import DOCUMENT_TYPES, HEADER_KEYS, SUMMARY_KEYS
 
-LINE_KEYS = ("name", "description", "sku", "quantity", "unit", "rate", "discount", "tax_rate", "tax_amount", "amount", "line_total")
+LINE_KEYS = ("name", "description", "sku", "quantity", "unit", "rate", "gross_value", "discount", "net_value", "tax_rate", "tax_amount",
+             "cgst_rate", "cgst_amount", "sgst_rate", "sgst_amount", "igst_rate", "igst_amount", "amount", "line_total")
 TAX_KEYS = ("label", "rate", "base", "amount")
 
 
@@ -135,9 +136,17 @@ class LLMLineItem(BaseModel):
     quantity: LLMField | None = None
     unit: LLMField | None = None
     rate: LLMField | None = None
+    gross_value: LLMField | None = None
     discount: LLMField | None = None
+    net_value: LLMField | None = None
     tax_rate: LLMField | None = None
     tax_amount: LLMField | None = None
+    cgst_rate: LLMField | None = None
+    cgst_amount: LLMField | None = None
+    sgst_rate: LLMField | None = None
+    sgst_amount: LLMField | None = None
+    igst_rate: LLMField | None = None
+    igst_amount: LLMField | None = None
     amount: LLMField | None = None
     line_total: LLMField | None = None
     category: str | None = None

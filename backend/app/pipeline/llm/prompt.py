@@ -23,7 +23,14 @@ unsure of any character (3 vs 8, 1 vs 7, 5 vs 6, position of the decimal point).
 split rows, do not drop rows that look duplicated. Text printed under an item (often smaller) is that item's \
 "description". Keep quantity and unit separate ("2 h" -> quantity "2", unit "h"; "1 job" -> "1" and "job"). \
 "rate" is the unit price, "amount" the printed line amount, "line_total" only when a separate total-with-tax \
-column exists. For price lists like "$40.00 / visit": rate "$40.00", unit "visit", quantity null.
+column exists. For price lists like "$40.00 / visit": rate "$40.00", unit "visit", quantity null. \
+Capture EVERY column of the item table, one field per column, exactly as headed: "Gross value" -> gross_value, \
+"Discount" -> discount, "Net value" / "Taxable value" -> net_value, "CGST (Rate)" -> cgst_rate, "CGST (INR)" -> \
+cgst_amount, likewise sgst_* and igst_*, and the last "Total" column -> line_total. Use tax_rate / tax_amount only \
+for a single combined tax column (GST, VAT, Tax); when the tax is split into CGST/SGST/IGST leave them null. \
+"amount" is the printed line amount when there is one (with no such column, use the net value). Rows such as \
+"Item(s) Total", "Total Value", "Sub total" or "Grand total" are totals, not items: do NOT return them in line_items. \
+Charges listed as their own row (e.g. "Restaurant Packaging Charge") ARE items.
 6. category: use the category printed on the document if there is one; otherwise "Services" for labour, work, \
 visits, inspections, installation, repair, maintenance, consultation; "Materials" for physical goods, parts and \
 supplies; otherwise a short fitting category such as "Fees", "Equipment", "Subscription" or "Other".

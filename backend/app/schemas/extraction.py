@@ -73,9 +73,17 @@ LINE_FIELD_KEYS: tuple[str, ...] = (
     "quantity",
     "unit",
     "rate",
+    "gross_value",
     "discount",
+    "net_value",
     "tax_rate",
     "tax_amount",
+    "cgst_rate",
+    "cgst_amount",
+    "sgst_rate",
+    "sgst_amount",
+    "igst_rate",
+    "igst_amount",
     "amount",
     "line_total",
     "category",
@@ -88,9 +96,17 @@ LINE_FIELD_KINDS: dict[str, FieldKind] = {
     "quantity": "number",
     "unit": "unit",
     "rate": "money",
+    "gross_value": "money",
     "discount": "money",
+    "net_value": "money",
     "tax_rate": "percent",
     "tax_amount": "money",
+    "cgst_rate": "percent",
+    "cgst_amount": "money",
+    "sgst_rate": "percent",
+    "sgst_amount": "money",
+    "igst_rate": "percent",
+    "igst_amount": "money",
     "amount": "money",
     "line_total": "money",
     "category": "category",
@@ -171,9 +187,17 @@ class LineItem(BaseModel):
     quantity: ExtractedField = Field(default_factory=lambda: ExtractedField(kind="number"))
     unit: ExtractedField = Field(default_factory=lambda: ExtractedField(kind="unit"))
     rate: ExtractedField = Field(default_factory=lambda: ExtractedField(kind="money"))
+    gross_value: ExtractedField = Field(default_factory=lambda: ExtractedField(kind="money"))
     discount: ExtractedField = Field(default_factory=lambda: ExtractedField(kind="money"))
+    net_value: ExtractedField = Field(default_factory=lambda: ExtractedField(kind="money"))
     tax_rate: ExtractedField = Field(default_factory=lambda: ExtractedField(kind="percent"))
     tax_amount: ExtractedField = Field(default_factory=lambda: ExtractedField(kind="money"))
+    cgst_rate: ExtractedField = Field(default_factory=lambda: ExtractedField(kind="percent"))
+    cgst_amount: ExtractedField = Field(default_factory=lambda: ExtractedField(kind="money"))
+    sgst_rate: ExtractedField = Field(default_factory=lambda: ExtractedField(kind="percent"))
+    sgst_amount: ExtractedField = Field(default_factory=lambda: ExtractedField(kind="money"))
+    igst_rate: ExtractedField = Field(default_factory=lambda: ExtractedField(kind="percent"))
+    igst_amount: ExtractedField = Field(default_factory=lambda: ExtractedField(kind="money"))
     amount: ExtractedField = Field(default_factory=lambda: ExtractedField(kind="money"))
     line_total: ExtractedField = Field(default_factory=lambda: ExtractedField(kind="money"))
     category: ExtractedField = Field(default_factory=lambda: ExtractedField(kind="category"))
