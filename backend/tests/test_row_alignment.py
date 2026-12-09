@@ -16,3 +16,19 @@ def test_layout_rows_with_quantity_prefix_merge_with_vision_rows():
 
 def test_different_items_do_not_merge():
     assert align([_item("Tender Coconut Water")], [_item("Item(s) Total")]) == [(0, None), (None, 0)]
+
+
+def test_layout_text_fragments_without_amounts_are_dropped_when_vision_has_rows():
+    from app.pipeline.reconcile import merge_results
+    from app.schemas.extraction import ExtractionResult
+
+    def priced(name: str) -> LineItem:
+        li = _item(name)
+        li.amount = ExtractedField(kind="money", value="9700.00")
+        return li
+
+    v, r = ExtractionResult(), ExtractionResult()
+    v.line_items = [priced("Himalaya Herbal Cream"), priced("Himalaya Herbal Cream")]
+    r.line_items = [_item("1. Himalaya Herbal Cream"), _item("Neem Edition"), _item("2. Himalaya Herbal Cream"), _item("Neem Edition")]
+    out = merge_results(v, r, [], None, None)
+    assert len(out.line_items) == 2

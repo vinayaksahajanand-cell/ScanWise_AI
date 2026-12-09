@@ -296,7 +296,8 @@ def merge_field(v: ExtractedField, r: ExtractedField, label: str = "Layout analy
     return v
 
 
-_QTY_PREFIX = re.compile(r"^\s*\d+(?:[.,]\d+)?\s*[x×*]\s+", re.I)  # "1 x Tender Coconut Water"
+_AMOUNT_KEYS = ("quantity", "rate", "amount", "line_total", "net_value", "gross_value")
+_QTY_PREFIX = re.compile(r"^\s*\d+(?:[.,]\d+)?\s*(?:[x×*]\s+|[.)]\s+)", re.I)  # "1 x Tender Coconut Water", "2. Item"
 
 
 def _name_words(s: str) -> str:
@@ -370,6 +371,10 @@ def merge_results(v: ExtractionResult, r: ExtractionResult, all_texts: list[str]
             merged_items.append(item)
         else:
             item = r.line_items[ri]  # type: ignore[index]
+            if v.line_items and not any(getattr(item, k).present for k in _AMOUNT_KEYS):
+                # A layout row with no quantity/price/amount is a text fragment (the item's name or description wrapped
+                # over several lines), not a missing item: the vision model already returned the real rows.
+                continue
             item.issues.append("Row found by layout analysis only — not reported by the vision model")
             merged_items.append(item)
     for i, it in enumerate(merged_items):
