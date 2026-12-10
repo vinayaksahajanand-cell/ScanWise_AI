@@ -448,25 +448,3 @@ export interface CardScanResult {
   processing_ms: number;
 }
 
-// --- authentication ---------------------------------------------------------
-export type Role = "admin" | "member";
-
-export interface AuthUser {
-  id: string;
-  email: string;
-  name: string;
-  role: Role;
-  is_active: boolean;
-  created_at: string | null;
-  last_login_at: string | null;
-}
-
-export interface ManagedUser extends AuthUser {
-  document_count: number;
-}
-
-export interface AuthConfig {
-  first_user: boolean;
-  allow_registration: boolean;
-  min_password_length: number;
-}

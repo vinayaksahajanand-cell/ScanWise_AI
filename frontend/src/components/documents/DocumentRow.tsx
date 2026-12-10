@@ -1,6 +1,6 @@
 "use client";
 
-import { Camera, ChevronRight, FileText, ImageIcon } from "lucide-react";
+import { Camera, Check, ChevronRight, FileText, ImageIcon } from "lucide-react";
 import Link from "next/link";
 
 import type { DocumentSummary } from "@/lib/types";
@@ -29,14 +29,38 @@ export function DocThumb({ doc, className }: { doc: DocumentSummary; className?:
   );
 }
 
-export function DocumentRow({ doc, compact }: { doc: DocumentSummary; compact?: boolean }) {
+export function DocumentRow({
+  doc,
+  compact,
+  selectable,
+  selected,
+  onToggle,
+}: {
+  doc: DocumentSummary;
+  compact?: boolean;
+  /** Select mode: a tick circle is shown and clicking the row toggles it instead of opening the document. */
+  selectable?: boolean;
+  selected?: boolean;
+  onToggle?: () => void;
+}) {
   const busy = doc.status === "queued" || doc.status === "processing";
   const title = doc.vendor_name || doc.filename;
   return (
     <Link
       href={`/documents/${doc.id}`}
-      className="group flex items-center gap-3.5 px-4 py-3 transition-colors hover:bg-surface-2 sm:px-5"
+      onClick={(e) => {
+        if (!selectable) return;
+        e.preventDefault();
+        onToggle?.();
+      }}
+      aria-pressed={selectable ? !!selected : undefined}
+      className={cn("group flex items-center gap-3.5 px-4 py-3 transition-colors sm:px-5", selected ? "bg-accent-soft/50" : "hover:bg-surface-2")}
     >
+      {selectable ? (
+        <span className={cn("grid size-[22px] shrink-0 place-items-center rounded-full border-2 transition", selected ? "border-accent bg-accent text-accent-fg" : "border-border-strong")}>
+          {selected ? <Check className="size-3" strokeWidth={3} /> : null}
+        </span>
+      ) : null}
       <DocThumb doc={doc} />
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">

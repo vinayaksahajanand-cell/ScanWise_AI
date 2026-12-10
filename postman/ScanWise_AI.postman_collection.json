@@ -2,18 +2,8 @@
   "info": {
     "_postman_id": "96091134-b6ab-58e1-88e5-592b34c66eba",
     "name": "ScanWise AI API",
-    "description": "Every endpoint of the ScanWise AI backend (FastAPI), 56 requests.\n\n**Quick start**\n1. Start the backend: `python -m uvicorn app.main:app --reload --port 8000` (from `backend/`).\n2. Check **Collection → Variables**: `baseUrl` defaults to `http://localhost:8000`.\n3. Run **Auth → Register** (first time; the first account becomes admin) or **Auth → Login**. Both store the bearer token in `{{token}}`.\n4. Run **Documents → Upload documents**, attach a file, then use the rest. Ids are saved into variables automatically.\n\nAuth is `Authorization: Bearer {{token}}` on every request except the ones marked public. Live interactive docs: `{{baseUrl}}/docs`.",
+    "description": "Every endpoint of the ScanWise AI backend (FastAPI), 44 requests.\n\n**Quick start**\n1. Start the backend: `python -m uvicorn app.main:app --reload --port 8000` (from `backend/`).\n2. Check **Collection → Variables**: `baseUrl` defaults to `http://localhost:8000`.\n3. Run **Documents → Upload documents**, attach a file, then use the rest. Ids are saved into variables automatically.\n\nThere is no sign-in. The collection sends `X-Requested-With: XMLHttpRequest` on every request, which the API requires on writes. Live interactive docs: `{{baseUrl}}/docs`.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
-  },
-  "auth": {
-    "type": "bearer",
-    "bearer": [
-      {
-        "key": "token",
-        "value": "{{token}}",
-        "type": "string"
-      }
-    ]
   },
   "event": [
     {
@@ -21,7 +11,7 @@
       "script": {
         "type": "text/javascript",
         "exec": [
-          "// The API requires this header on cookie-authenticated writes and on sign-in/sign-up (CSRF guard).",
+          "// The API refuses writes without this header (CSRF guard; there is no sign-in).",
           "// Sending it everywhere is harmless and avoids a confusing 403 \"Cross-site request blocked\".",
           "pm.request.headers.upsert({ key: 'X-Requested-With', value: 'XMLHttpRequest' });"
         ]
@@ -34,27 +24,6 @@
       "value": "http://localhost:8000",
       "type": "string",
       "description": "Backend root, no trailing slash"
-    },
-    {
-      "key": "token",
-      "value": "",
-      "type": "string",
-      "description": "Filled in by Login / Register"
-    },
-    {
-      "key": "name",
-      "value": "Admin User",
-      "type": "string"
-    },
-    {
-      "key": "email",
-      "value": "admin@example.com",
-      "type": "string"
-    },
-    {
-      "key": "password",
-      "value": "change-me-please-123",
-      "type": "string"
     },
     {
       "key": "doc_id",
@@ -80,416 +49,9 @@
       "key": "client_id",
       "value": "",
       "type": "string"
-    },
-    {
-      "key": "user_id",
-      "value": "",
-      "type": "string"
     }
   ],
   "item": [
-    {
-      "name": "Auth",
-      "item": [
-        {
-          "name": "Auth config (public)",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/api/auth/config",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "auth",
-                "config"
-              ]
-            },
-            "description": "Tells the sign-in screen whether this is a fresh install (`first_user`), whether sign-up is open, and the minimum password length.",
-            "auth": {
-              "type": "noauth"
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "Register",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/api/auth/register",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "auth",
-                "register"
-              ]
-            },
-            "description": "Creates an account. **The first account on a fresh install becomes the administrator**; later accounts are `member` and only work while `ALLOW_REGISTRATION` is true.\n\nReturns `{user, token}` and also sets the session cookie. The `token` is saved into `{{token}}` automatically.",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"name\": \"{{name}}\",\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "auth": {
-              "type": "noauth"
-            }
-          },
-          "response": [],
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('Status is 201', function () { pm.response.to.have.status(201); });",
-                  "const j = pm.response.json();",
-                  "const v = j.token;",
-                  "if (v) { pm.collectionVariables.set('token', v); }"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Login",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/api/auth/login",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "auth",
-                "login"
-              ]
-            },
-            "description": "Returns `{user, token}`. The test script stores the token in the collection variable `{{token}}`, which every other request sends as `Authorization: Bearer`.\n\nFailed attempts are throttled per email + IP (429 with `Retry-After`).",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "auth": {
-              "type": "noauth"
-            }
-          },
-          "response": [],
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('Status is 200', function () { pm.response.to.have.status(200); });",
-                  "const j = pm.response.json();",
-                  "const v = j.token;",
-                  "if (v) { pm.collectionVariables.set('token', v); }"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Me",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/api/auth/me",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "auth",
-                "me"
-              ]
-            },
-            "description": "The signed-in user."
-          },
-          "response": []
-        },
-        {
-          "name": "Update profile",
-          "request": {
-            "method": "PATCH",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/api/auth/me",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "auth",
-                "me"
-              ]
-            },
-            "description": "Change your name and/or email. Both fields are optional. 409 if the email is already taken.",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"name\": \"New Name\",\n  \"email\": \"new.email@example.com\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "Change password",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/api/auth/change-password",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "auth",
-                "change-password"
-              ]
-            },
-            "description": "Signs out all your *other* sessions (bumps the token version). Your cookie is refreshed, but **a bearer token from before the change stops working**, so log in again to get a new `{{token}}`.",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"current_password\": \"{{password}}\",\n  \"new_password\": \"a-new-strong-passphrase\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "Logout (this browser)",
-          "request": {
-            "method": "POST",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/api/auth/logout",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "auth",
-                "logout"
-              ]
-            },
-            "description": "Clears the session cookie. Does not invalidate a bearer token.",
-            "auth": {
-              "type": "noauth"
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "Logout everywhere",
-          "request": {
-            "method": "POST",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/api/auth/logout-everywhere",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "auth",
-                "logout-everywhere"
-              ]
-            },
-            "description": "Invalidates every session and token for your account, including the one in `{{token}}`."
-          },
-          "response": []
-        }
-      ],
-      "description": "Sign-up, sign-in and profile. Run **Register** (first time) or **Login** first; both save `{{token}}` for the rest of the collection."
-    },
-    {
-      "name": "Users (admin only)",
-      "item": [
-        {
-          "name": "List users",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/api/users",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "users"
-              ]
-            },
-            "description": "Admin only. Includes each user's `document_count`."
-          },
-          "response": []
-        },
-        {
-          "name": "Create user",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/api/users",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "users"
-              ]
-            },
-            "description": "Admin only. `role` is `admin` or `member`. Saves the new id into `{{user_id}}`.",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"name\": \"Jane Member\",\n  \"email\": \"jane@example.com\",\n  \"password\": \"a-strong-passphrase\",\n  \"role\": \"member\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "response": [],
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('Status is 201', function () { pm.response.to.have.status(201); });",
-                  "const j = pm.response.json();",
-                  "const v = j.id;",
-                  "if (v) { pm.collectionVariables.set('user_id', v); }"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Update user",
-          "request": {
-            "method": "PATCH",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/api/users/{{user_id}}",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "users",
-                "{{user_id}}"
-              ]
-            },
-            "description": "Admin only. All fields optional. 409 if it would remove the last active administrator, or your own admin access.",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"name\": \"Jane Member\",\n  \"role\": \"member\",\n  \"is_active\": true\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "Reset user password",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/api/users/{{user_id}}/reset-password",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "users",
-                "{{user_id}}",
-                "reset-password"
-              ]
-            },
-            "description": "Admin only. Returns 204. Signs that user out everywhere.",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"new_password\": \"another-strong-passphrase\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "response": []
-        }
-      ]
-    },
     {
       "name": "Documents",
       "item": [
@@ -1054,6 +616,72 @@
             "description": "Deletes the document and its files. 204. 409 while it is processing."
           },
           "response": []
+        },
+        {
+          "name": "Bulk delete documents (selected)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"ids\": [\n    \"{{doc_id}}\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/documents/bulk-delete",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "documents",
+                "bulk-delete"
+              ]
+            },
+            "description": "Deletes the listed documents. Returns {deleted, skipped}; documents being processed are skipped."
+          }
+        },
+        {
+          "name": "Bulk delete documents (all matching a filter)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"all\": true,\n  \"status\": \"failed\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/documents/bulk-delete",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "documents",
+                "bulk-delete"
+              ]
+            },
+            "description": "Deletes EVERY document matching status (comma-separated) and/or q. Send {\"all\": true} alone to delete all documents. Irreversible."
+          }
         }
       ],
       "description": "Upload, review and approve invoices/receipts. All endpoints only see **your own** documents (another user's id returns 404)."

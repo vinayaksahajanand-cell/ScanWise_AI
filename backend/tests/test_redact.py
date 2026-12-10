@@ -1,8 +1,6 @@
-"""Which AI provider/model is in use is visible to administrators only."""
+"""Provider details are scrubbed from the document payloads the redaction helpers handle."""
 
 from __future__ import annotations
-
-from types import SimpleNamespace
 
 from app.services import redact
 
@@ -55,22 +53,3 @@ def test_audit_detail():
     assert redact.audit_detail(f"ready; extractors: layout, vision:{LABEL}") == "ready; extractors: layout, vision"
     assert redact.audit_detail("deleted nvidia_invoice.pdf") == "deleted nvidia_invoice.pdf"
     assert redact.audit_detail(None) is None
-
-
-def test_system_endpoint_hides_the_provider_from_members(client, make_user, monkeypatch):
-    from app.pipeline.llm.providers import ProviderInfo
-
-    monkeypatch.setattr("app.api.system.build_provider", lambda s: SimpleNamespace(label=LABEL))
-    monkeypatch.setattr("app.api.system.configured_providers",
-                        lambda s: [ProviderInfo("openai", "openai/gpt-4o", True, 4), ProviderInfo("gemini", "gemini-2.5-flash", False, 4)])
-
-    admin = client.get("/api/system").json()["llm"]
-    assert admin["active"] == LABEL and {p["name"] for p in admin["providers"]} == {"openai", "gemini"}
-
-    member = make_user("redact-member").get("/api/system")
-    assert member.status_code == 200
-    llm = member.json()["llm"]
-    assert llm == {"mode": llm["mode"], "active": "Enabled", "providers": []}
-    text = member.text.lower()
-    for secret in ("openai", "gpt-4o", "gemini"):
-        assert secret not in text, secret

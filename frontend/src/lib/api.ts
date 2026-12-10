@@ -1,6 +1,4 @@
 import type {
-  AuthConfig,
-  AuthUser,
   CardScanResult,
   Client,
   ClientInput,
@@ -10,7 +8,6 @@ import type {
   ExtractedRow,
   Extraction,
   ItemData,
-  ManagedUser,
   OcrToken,
   Options,
   PriceBookItem,
@@ -19,16 +16,8 @@ import type {
   UserSettings,
 } from "./types";
 
-/** Sent on every call: the backend only accepts cookie-authenticated writes that carry it (CSRF defence). */
+/** Sent on every call: the backend refuses writes without it (CSRF defence). */
 const CSRF = { "X-Requested-With": "XMLHttpRequest" };
-export const UNAUTHORIZED_EVENT = "sw:unauthorized";
-
-/** Tell the app the session ended (expired, signed out elsewhere, account disabled) so it can go to /login. */
-function sessionEnded(path: string) {
-  if (typeof window === "undefined") return;
-  if (path.startsWith("/api/auth/login") || path.startsWith("/api/auth/register") || path.startsWith("/api/auth/me")) return;
-  window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
-}
 
 export const API_BASE = (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/$/, "");
 
@@ -81,7 +70,6 @@ export async function api<T>(path: string, init?: RequestInit & { json?: unknown
     data = text;
   }
   if (!res.ok) {
-    if (res.status === 401) sessionEnded(path);
     const detail = (data as { detail?: unknown } | null)?.detail ?? data;
     throw new ApiError(res.status, messageFrom(detail, `Request failed (${res.status})`), detail);
   }
@@ -133,7 +121,6 @@ export function uploadDocuments(
       }
       if (xhr.status >= 200 && xhr.status < 300) resolve(data as UploadResult);
       else {
-        if (xhr.status === 401) sessionEnded("/api/documents");
         const detail = (data as { detail?: unknown } | null)?.detail ?? data;
         reject(new ApiError(xhr.status, messageFrom(detail, `Upload failed (${xhr.status})`), detail));
       }
@@ -143,22 +130,6 @@ export function uploadDocuments(
 }
 
 export const Api = {
-  // --- accounts -------------------------------------------------------------
-  authConfig: () => api<AuthConfig>("/api/auth/config"),
-  me: () => api<AuthUser>("/api/auth/me"),
-  login: (email: string, password: string) => api<{ user: AuthUser }>("/api/auth/login", { method: "POST", json: { email, password } }),
-  register: (name: string, email: string, password: string) =>
-    api<{ user: AuthUser }>("/api/auth/register", { method: "POST", json: { name, email, password } }),
-  logout: () => api<void>("/api/auth/logout", { method: "POST" }),
-  logoutEverywhere: () => api<void>("/api/auth/logout-everywhere", { method: "POST" }),
-  updateProfile: (data: { name?: string; email?: string }) => api<AuthUser>("/api/auth/me", { method: "PATCH", json: data }),
-  changePassword: (current_password: string, new_password: string) =>
-    api<{ ok: boolean }>("/api/auth/change-password", { method: "POST", json: { current_password, new_password } }),
-  users: () => api<{ items: ManagedUser[] }>("/api/users"),
-  createUser: (data: { name: string; email: string; password: string; role: string }) => api<AuthUser>("/api/users", { method: "POST", json: data }),
-  updateUser: (id: string, data: { name?: string; role?: string; is_active?: boolean }) => api<AuthUser>(`/api/users/${id}`, { method: "PATCH", json: data }),
-  resetUserPassword: (id: string, new_password: string) => api<void>(`/api/users/${id}/reset-password`, { method: "POST", json: { new_password } }),
-
   system: () => api<SystemInfo>("/api/system"),
   options: () => api<Options>("/api/options"),
   settings: () => api<UserSettings>("/api/settings"),
@@ -183,6 +154,9 @@ export const Api = {
   approve: (id: string, acknowledge: boolean) => api<ExtractionResponse>(`/api/documents/${id}/approve`, { method: "POST", json: { acknowledge } }),
   reprocess: (id: string, llmMode?: string) => api<DocumentSummary>(`/api/documents/${id}/reprocess`, { method: "POST", json: { llm_mode: llmMode ?? null } }),
   deleteDocument: (id: string) => api<void>(`/api/documents/${id}`, { method: "DELETE" }),
+  /** Delete the given documents, or (`all`) everything matching the list filters. Documents being processed are skipped. */
+  bulkDeleteDocuments: (body: { ids: string[] } | { all: true; status?: string; q?: string }) =>
+    api<{ deleted: number; skipped: number }>("/api/documents/bulk-delete", { method: "POST", json: body }),
   audit: (id: string) => api<{ action: string; field_path: string | null; old_value: unknown; new_value: unknown; detail: string | null; created_at: string }[]>(`/api/documents/${id}/audit`),
   exportUrl: (id: string, format: string) => url(`/api/documents/${id}/export?format=${format}`),
 

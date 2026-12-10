@@ -127,58 +127,17 @@ Without a key, documents are read by OCR plus layout analysis, which works well 
 
 `LLM_PROVIDER=auto` picks the first provider that has a key. Under **Settings → Vision AI**, choose **Always** (most accurate), **When uncertain** (only when the OCR result is weak), or **Off** (no data leaves the server). Provider failures fall back to OCR and show a warning on the document.
 
-### Accounts and sign-in
+### No sign-in
 
-ScanWise requires an account. **The first person to sign up becomes the administrator**, and the sign-in screen says so. Anything that existed before accounts were added (documents, price book, clients) is adopted by that first account, so upgrading loses nothing.
+ScanWise has no accounts, passwords or sign-in screen. Every request runs as one built-in local user who owns all documents, price-book items, clients and settings. If the database already had accounts, the oldest active administrator is used, so documents scanned earlier stay visible. A fresh install creates a "Local user" on first use.
 
-| | Administrator | Member |
-|---|---|---|
-| Scan, upload, review, export their own documents; price book; clients; settings | yes | yes |
-| See anyone else's data | no | no |
-| Add users, change roles, disable accounts, reset passwords (**Users** page) | yes | no |
+**Anyone who can reach the backend can read and change everything.** Keep it on your own machine or a trusted network (the default `uvicorn` command binds to `127.0.0.1` only). Do not expose port 8000 to the internet without a reverse proxy that adds its own authentication.
 
-Data isolation is enforced in the API, not just the UI: every document, price-book item, client and setting belongs to one user, and asking for someone else's returns `404` (the same answer as for an id that doesn't exist).
-
-| Variable | Default | Purpose |
-|---|---|---|
-| `SECRET_KEY` | generated | Signs session tokens. If unset, a random key is created once in `DATA_DIR/.secret_key` and reused. **Set it explicitly when running more than one backend instance** |
-| `ALLOW_REGISTRATION` | `true` | `false` closes public sign-up: only an administrator can add users (the very first account is always allowed) |
-| `SESSION_HOURS` | `168` | How long a sign-in lasts (7 days) |
-| `COOKIE_SECURE` | `false` | Set `true` behind HTTPS so the session cookie is never sent over plain HTTP |
-| `MIN_PASSWORD_LENGTH` | `8` | Minimum password length |
-| `LOGIN_MAX_ATTEMPTS` / `LOGIN_LOCK_MINUTES` | `5` / `15` | Failed sign-ins per email and address before a temporary lock |
-
-How it works: passwords are hashed with scrypt; the session is an `httpOnly`, `SameSite=Lax` cookie holding a signed token, and the browser app also sends an `X-Requested-With` header on every call, which the API requires for cookie-authenticated writes (CSRF defence). Changing a password, disabling a user or **Sign out everywhere** revokes that user's existing sessions immediately. Scripts can sign in with `POST /api/auth/login` and send the returned token as `Authorization: Bearer <token>`. The failed-sign-in counter is held in memory, so it is per process.
-
-### Other settings
-
-| Variable | Default | Purpose |
-|---|---|---|
-| `OCR_ENGINE` | `rapidocr` | `rapidocr`, `paddleocr` (install `paddleocr`) or `tesseract` (install `pytesseract` and the binary) |
-| `OCR_MODEL_SIZE` | `small` | PP-OCRv6 size. `small` is the best CPU trade-off; `medium`/`server` are much slower |
-| `REVIEW_CONF_THRESHOLD` / `REVIEW_TEXT_CONF_THRESHOLD` | `0.90` / `0.80` | Below these OCR confidences a value needs review (unless arithmetic confirms it) |
-| `DATABASE_URL` | SQLite in `DATA_DIR` | e.g. `postgresql+psycopg://user:pass@host/db` (`pip install -r requirements-postgres.txt`) |
-| `DATA_DIR` | `backend/data` | Uploads, page images, SQLite database |
-| `MAX_UPLOAD_MB`, `MAX_FILES_PER_REQUEST`, `MAX_PAGES_PER_DOCUMENT` | 40, 30, 40 | Intake limits |
-| `WORKER_CONCURRENCY` | 2 | Documents processed in parallel |
-
-Each user's **Settings** page holds non-secret preferences: vision mode, date order, the default currency for manual items, auto-crop, tax presets, categories and custom units.
-
-## Using the app
-
-1. **Scan** (camera) or **Upload**. Multiple pages become one document; with several files you can choose "Separate documents" (batch).
-2. The document opens in the **review workspace** while it processes. When it finishes:
-   - the summary says how many values need checking;
-   - **Review issues** jumps through them one by one, zooming the page to each;
-   - edit inline; every change is re-validated immediately and recorded in the audit log;
-   - **Pick from document** lets you fill a field by clicking a word on the page.
-3. **Validation** lists every check, showing the document value, the recalculated value and the difference. Suggestions have an **Apply** button.
-4. **Approve**, then **Export** (Excel, CSV, JSON, PDF) or **Add to price book**. In the price-book step, likely duplicates show old → new rates, and you choose add, update or skip per item.
-5. **Price Book** → *Scan Bill or Price List* turns a printed rate card (e.g. `$40.00 / visit`) into price-book items in one pass.
+Writes (`POST`, `PUT`, `PATCH`, `DELETE`) must carry an `X-Requested-With: XMLHttpRequest` header; the web app and the Postman collection send it on every call. It stops another website open in your browser from posting to the API, so scripts need to send it too.
 
 ## REST API
 
-Interactive docs are served at `http://localhost:8000/docs`. Every endpoint except `/api/health` and the sign-in ones needs a session (cookie or bearer token), and only returns the caller's own data. The main endpoints:
+Interactive docs are served at `http://localhost:8000/docs`. There is no sign-in; writes need the `X-Requested-With: XMLHttpRequest` header (see [No sign-in](#no-sign-in)). The main endpoints:
 
 | Method & path | Purpose |
 |---|---|
@@ -188,15 +147,13 @@ Interactive docs are served at `http://localhost:8000/docs`. Every endpoint exce
 | `PATCH /api/documents/{id}/extraction` | `{updates:[{path,value}], verify:[path]}` → re-validated extraction |
 | `POST|DELETE …/line-items`, `POST|DELETE …/taxes` | Add or remove rows (audited) |
 | `POST …/recalculate` · `POST …/approve` · `POST …/reprocess` · `DELETE …` | Lifecycle |
+| `POST /api/documents/bulk-delete` | Delete several documents: `{"ids": [...]}`, or `{"all": true, "status": "failed", "q": "…"}` for everything matching the filters. Documents being processed are skipped; returns `{deleted, skipped}` |
 | `GET …/export?format=json|csv|xlsx|pdf` · `GET …/audit` | Exports, audit trail |
 | `GET /api/line-items` · `GET /api/line-items/export` | Extracted data across documents |
 | `GET|POST /api/pricebook` · `GET|PATCH|DELETE /api/pricebook/{id}` | Price book CRUD (with history) |
 | `POST /api/pricebook/stage` · `POST /api/pricebook/import` · `POST /api/pricebook/commit` | Review-then-commit from documents or CSV/XLSX, with duplicate matching |
 | `POST /api/business-cards/extract` | Read a business card (`files[]` = front, optional back; JPG, PNG, WEBP, HEIC, TIFF, BMP, GIF or PDF; a 2-page PDF is front + back; `llm_mode`) → structured contact JSON with per-field confidence, `missing_fields`, `uncertain_fields` and `warnings`. Saves nothing |
 | `GET|POST /api/clients` · `GET|PATCH|DELETE /api/clients/{id}` | Client CRUD and search (`q`); `name` is required |
-| `POST /api/auth/register` · `POST /api/auth/login` · `POST /api/auth/logout` · `GET|PATCH /api/auth/me` | Sign up (first account = admin), sign in (sets the cookie, also returns a bearer `token`), sign out, profile |
-| `POST /api/auth/change-password` · `POST /api/auth/logout-everywhere` · `GET /api/auth/config` | Change password (ends other sessions), end every session, public sign-in screen settings |
-| `GET|POST /api/users` · `PATCH /api/users/{id}` · `POST /api/users/{id}/reset-password` | User management (administrators only) |
 | `GET /api/dashboard` · `GET /api/system` · `GET|PUT /api/settings` · `GET /api/options` | Stats, engine status (no secrets), preferences, pickers |
 
 Field paths look like `header.vendor_name`, `line_items.<id>.rate`, `taxes.<id>.amount`, `summary.grand_total`, `document_type` and `currency`.
@@ -258,7 +215,7 @@ The stack:
 - **Backend:** OCR models baked into the image; runs as a non-root user.
 - **Frontend:** a standalone Next.js server.
 
-Uploaded files and data persist in named volumes. For a public deployment, put both services behind HTTPS (needed for the camera) and set `COOKIE_SECURE=true` and a fixed `SECRET_KEY` (see [Accounts and sign-in](#accounts-and-sign-in)).
+Uploaded files and data persist in named volumes. For a public deployment, put both services behind HTTPS (needed for the camera) and add authentication at the reverse proxy, because ScanWise itself has none (see [No sign-in](#no-sign-in)).
 
 ## Project structure
 
@@ -266,8 +223,8 @@ Uploaded files and data persist in named volumes. For a public deployment, put b
 backend/
   app/
     main.py, config.py, db.py, models.py      FastAPI app, settings, SQLAlchemy models
-    api/                                      documents, pricebook, clients, business_cards, system, auth (+ users) routers
-    auth/                                     password hashing, session tokens, sign-in throttle, request guards
+    api/                                      documents, pricebook, clients, business_cards, system routers
+    auth/                                     the single local user and the write-request guard
     cards/                                    business-card reader (OCR rules, vision prompt/schema, merge), independent of invoices
     schemas/extraction.py                     evidence-carrying extraction schema
     pipeline/
@@ -285,7 +242,7 @@ backend/
   benchmark/                                  generator + runner
   tests/                                      pytest suite + fixtures (your sample images)
 frontend/
-  src/app/                                    dashboard, scan, upload, documents, review, extracted, price-book, settings, login, signup, account, admin/users
+  src/app/                                    dashboard, scan, upload, documents, review, extracted, price-book, settings
   src/components/                             scanner (camera, corner editor), review workspace, price book, UI kit
   src/lib/                                    API client, types, document detector, perspective warp
 ```
@@ -309,7 +266,7 @@ Deliberately left out of v1:
 
 - **Celery/Redis:** replaced by an in-process worker pool with database-backed job state and crash recovery.
 - **LangGraph:** replaced by a plain, audited conditional pipeline.
-- **SSO / OAuth / two-factor sign-in and email-based password reset:** accounts are email + password, and an administrator resets forgotten passwords.
+- **Accounts, SSO / OAuth and sign-in of any kind.**
 - **S3 storage.**
 
 **Security & privacy:**
@@ -317,11 +274,11 @@ Deliberately left out of v1:
 - **Secrets stay in the environment.** Security headers are set, and the system endpoint never exposes keys.
 - **Document images reach a vision provider only when one is configured and the mode isn't Off.**
 - **Deleting a document removes its files.** The audit log keeps a record that it existed.
-- **Accounts and ownership:** every API route needs a sign-in, data is scoped per user, passwords are scrypt-hashed, sign-in is rate-limited, and sessions can be revoked. See [Accounts and sign-in](#accounts-and-sign-in).
-- **Serve over HTTPS in production** and set `COOKIE_SECURE=true`; the API docs at `/docs` are public and list endpoints but expose no data.
+- **No built-in authentication:** run it on a trusted machine or network. See [No sign-in](#no-sign-in).
+- **If you expose it beyond your own machine,** serve it over HTTPS behind a proxy that authenticates users; the API docs at `/docs` list endpoints but expose no data.
 
 **Roadmap ideas:**
-- SSO, two-factor sign-in, email password reset, and shared workspaces/teams.
+- Optional sign-in, SSO, and shared workspaces/teams.
 - S3 storage.
 - Celery for multi-node processing.
 - Handwriting-specific OCR models.

@@ -269,6 +269,41 @@ def reprocess(doc_id: str, body: ReprocessBody, db: Session = Depends(get_db), u
     return _out(svc.doc_summary(doc), user)
 
 
+class BulkDelete(BaseModel):
+    ids: list[str] | None = None  # delete exactly these documents ...
+    all: bool = False  # ... or every document matching status / q (the same filters as the list)
+    status: str | None = None
+    q: str | None = None
+
+
+@router.post("/bulk-delete", summary="Delete several documents (selected ids, or everything matching the current filter)")
+def bulk_delete(body: BulkDelete, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    if body.all == (body.ids is not None):
+        raise HTTPException(422, "Send either ids, or all=true (optionally with status / q)")
+    query = db.query(Document).filter(Document.owner_id == user.id)
+    if body.ids is not None:
+        query = query.filter(Document.id.in_(body.ids))
+    else:
+        if body.status:
+            query = query.filter(Document.status.in_(body.status.split(",")))
+        if body.q:
+            like = f"%{body.q}%"
+            query = query.filter(or_(Document.filename.ilike(like), Document.vendor_name.ilike(like), Document.document_number.ilike(like)))
+    deleted, skipped, ids = 0, 0, []
+    for doc in query.all():
+        if doc.status == "processing":  # a worker is writing to it; leave it alone
+            skipped += 1
+            continue
+        db.add(AuditEvent(entity_type="document", entity_id=doc.id, action="deleted", detail=doc.filename))
+        ids.append(doc.id)
+        db.delete(doc)
+        deleted += 1
+    db.commit()
+    for doc_id in ids:
+        get_storage().delete_dir(doc_id)
+    return {"deleted": deleted, "skipped": skipped}
+
+
 @router.delete("/{doc_id}", status_code=204, summary="Delete a document and its files")
 def delete_document(doc_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     doc = _get_doc(db, doc_id, user)

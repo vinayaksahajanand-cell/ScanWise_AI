@@ -7,7 +7,6 @@ import { toast } from "sonner";
 import { PageContainer } from "@/components/shell/AppShell";
 import { Badge, Button, Card, CardHeader, Input, PageHeader, Segmented, Skeleton, Switch } from "@/components/ui/primitives";
 import { Api } from "@/lib/api";
-import { useAuth } from "@/lib/auth";
 import type { SystemInfo, UserSettings } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -69,8 +68,6 @@ function Row({ title, description, children }: { title: string; description?: Re
 }
 
 export default function SettingsPage() {
-  const { user } = useAuth();
-  const isAdmin = user?.role === "admin";
   const [s, setS] = React.useState<UserSettings | null>(null);
   const [orig, setOrig] = React.useState<string>("");
   const [sys, setSys] = React.useState<SystemInfo | null>(null);
@@ -138,14 +135,7 @@ export default function SettingsPage() {
                   ]}
                 />
               </Row>
-              {!isAdmin ? (
-                <div className="border-t border-border px-5 py-4 text-[12.5px] text-muted">
-                  <p className="flex gap-1.5">
-                    <Info className="mt-0.5 size-3.5 shrink-0" />
-                    {sys ? (sys.llm.active ? "Vision AI is enabled." : "Vision AI isn't set up. Documents are read with OCR + layout analysis only.") : "Checking…"} The AI provider is managed by your administrator.
-                  </p>
-                </div>
-              ) : (
+              {(
               <div className="border-t border-border px-5 py-4">
                 <div className="mb-2.5 text-[13px] font-medium">Providers</div>
                 {sys ? (

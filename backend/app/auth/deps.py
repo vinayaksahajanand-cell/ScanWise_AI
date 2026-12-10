@@ -1,56 +1,64 @@
-"""FastAPI dependencies that authenticate requests and enforce roles.
+"""FastAPI dependencies for the (single-user) request context.
 
-Browsers authenticate with an httpOnly session cookie; scripts and API clients may send
-``Authorization: Bearer <token>`` instead (the token comes from POST /api/auth/login).
+ScanWise has no sign-in: every request runs as one built-in local user, who owns all data. That user is the
+oldest active administrator if accounts already exist (so documents scanned before sign-in was removed stay
+visible), otherwise a "Local user" is created on first use and adopts any ownerless data.
+
+Writes must still carry ``X-Requested-With: XMLHttpRequest`` (the web app sends it on every call). Without a
+login, that header is the only thing stopping another website open in your browser from posting to the API
+(a cross-site page can't add a custom header without a CORS preflight, and CORS only allows our own origins).
 """
 
 from __future__ import annotations
 
+import secrets
+
 from fastapi import Depends, HTTPException, Request
+from sqlalchemy import update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.auth.security import COOKIE_NAME, decode_token
 from app.db import get_db
-from app.models import User
+from app.models import Client, Document, PriceBookItem, User
 
 UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 CSRF_HEADER = "x-requested-with"
-
-
-def _token_from(request: Request) -> tuple[str | None, bool]:
-    """(token, came_from_cookie)"""
-    auth = request.headers.get("authorization", "")
-    if auth.lower().startswith("bearer ") and auth[7:].strip():
-        return auth[7:].strip(), False
-    return request.cookies.get(COOKIE_NAME), True
+LOCAL_EMAIL = "local@scanwise.local"
 
 
 def _csrf_ok(request: Request) -> bool:
-    """CSRF defence in depth on top of SameSite=Lax cookies.
-
-    A cookie-authenticated write must carry a custom header. A cross-site page can't add one without a CORS
-    preflight, and the CORS policy only allows our own origins, so forged form posts and fetches are rejected.
-    """
     return request.headers.get(CSRF_HEADER, "").lower() == "xmlhttprequest"
 
 
-def get_current_user(request: Request, db: Session = Depends(get_db)) -> User:
-    token, from_cookie = _token_from(request)
-    unauthorized = HTTPException(401, "Not signed in", headers={"WWW-Authenticate": "Bearer"})
-    if not token:
-        raise unauthorized
-    decoded = decode_token(token)
-    if decoded is None:
-        raise unauthorized
-    user = db.get(User, decoded[0])
-    if user is None or not user.is_active or user.token_version != decoded[1]:
-        raise unauthorized
-    if from_cookie and request.method in UNSAFE_METHODS and not _csrf_ok(request):
-        raise HTTPException(403, "Cross-site request blocked")
+def _find(db: Session) -> User | None:
+    users = db.query(User).filter(User.is_active.is_(True)).order_by(User.created_at.asc()).all()
+    return next((u for u in users if u.role == "admin"), users[0] if users else None)
+
+
+def local_user(db: Session) -> User:
+    user = _find(db)
+    if user is not None:
+        return user
+    user = User(email=LOCAL_EMAIL, name="Local user", role="admin", password_hash="!" + secrets.token_hex(16))  # "!" never verifies
+    db.add(user)
+    try:
+        db.flush()
+        for model in (Document, PriceBookItem, Client):  # adopt anything that predates accounts
+            db.execute(update(model).where(model.owner_id.is_(None)).values(owner_id=user.id))
+        db.commit()
+    except IntegrityError:  # two first requests raced; the other one created it
+        db.rollback()
+        user = _find(db)
+        if user is None:
+            raise
     return user
 
 
+def get_current_user(request: Request, db: Session = Depends(get_db)) -> User:
+    if request.method in UNSAFE_METHODS and not _csrf_ok(request):
+        raise HTTPException(403, "Cross-site request blocked")
+    return local_user(db)
+
+
 def require_admin(user: User = Depends(get_current_user)) -> User:
-    if user.role != "admin":
-        raise HTTPException(403, "Administrator access required")
     return user
